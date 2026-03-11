@@ -2,17 +2,18 @@
 MainWindow — full-screen industrial HMI window.
 
 Layout:
-  ┌──────────────────────────────────────────────────────┐
-  │  [Title]          [● PLC Connected]  [PHOTOS] button │
-  │  ─────────────────────────────────────────────────── │
-  │                                                      │
-  │               PLCPanel (scrollable)                  │
-  │                                                      │
-  │  ─────────────────────────────────────────────────── │
-  │  Status bar: last updated | FTP connections           │
-  └──────────────────────────────────────────────────────┘
+  ┌──────────────────────────────────────────────────────────────┐
+  │  [Title]   [● PLC Connected]   [PHOTOS] button  [EXPORT] btn │
+  │  ─────────────────────────────────────────────────────────── │
+  │                                                              │
+  │               PLCPanel (scrollable)                          │
+  │                                                              │
+  │  ─────────────────────────────────────────────────────────── │
+  │  Status bar: last updated | FTP connections                   │
+  └──────────────────────────────────────────────────────────────┘
 
-The [PHOTOS] button opens a PhotoPopup dialog (non-modal).
+[PHOTOS] opens a PhotoPopup dialog (non-modal).
+[EXPORT] opens an ExportDialog to copy filtered files to a USB drive.
 """
 
 import logging
@@ -33,6 +34,7 @@ from PyQt5.QtWidgets import (
 )
 
 from ftp.photo_manager import PhotoManager
+from hmi.export_dialog import ExportDialog
 from hmi.photo_popup import PhotoPopup
 from hmi.plc_panel import PLCPanel
 
@@ -87,10 +89,16 @@ class MainWindow(QMainWindow):
         photos_btn.setObjectName("photos_btn")
         photos_btn.clicked.connect(self._open_photos)
 
+        export_btn = QPushButton("EXPORT")
+        export_btn.setObjectName("export_btn")
+        export_btn.clicked.connect(self._open_export)
+
         header.addWidget(title_label, 1)
         header.addWidget(self._conn_label)
         header.addSpacing(16)
         header.addWidget(photos_btn)
+        header.addSpacing(8)
+        header.addWidget(export_btn)
 
         root_layout.addLayout(header)
 
@@ -146,11 +154,19 @@ class MainWindow(QMainWindow):
     def _open_photos(self) -> None:
         if self._popup is None or not self._popup.isVisible():
             self._popup = PhotoPopup(self._photo_manager, parent=self)
-            # Apply same stylesheet
             self._popup.setStyleSheet(self.styleSheet())
         self._popup.show()
         self._popup.raise_()
         self._popup.activateWindow()
+
+    def _open_export(self) -> None:
+        dlg = ExportDialog(
+            watch_directory=self._photo_manager.watch_directory,
+            photo_manager=self._photo_manager,
+            parent=self,
+        )
+        dlg.setStyleSheet(self.styleSheet())
+        dlg.exec_()
 
     def notify_new_photo(self, path: str) -> None:
         """Called (via signal) when FTP server receives a new photo."""

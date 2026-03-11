@@ -106,6 +106,98 @@ QPushButton#photos_btn:hover {
     color: #ffffff;
 }
 
+QPushButton#export_btn {
+    background-color: #4a148c;
+    border-color: #6a1b9a;
+    color: #ce93d8;
+    font-size: 14px;
+    font-weight: bold;
+    padding: 8px 20px;
+}
+
+QPushButton#export_btn:hover {
+    background-color: #6a1b9a;
+    color: #ffffff;
+}
+
+/* ---- Date/time edit and combo boxes in Export dialog ---- */
+QDateTimeEdit {
+    background-color: #0d0d1a;
+    color: #ffffff;
+    border: 1px solid #333355;
+    border-radius: 4px;
+    padding: 3px 6px;
+    font-size: 13px;
+}
+
+QDateTimeEdit:focus {
+    border-color: #00bcd4;
+}
+
+QDateTimeEdit::drop-down {
+    subcontrol-origin: padding;
+    subcontrol-position: top right;
+    width: 18px;
+    border-left: 1px solid #333355;
+}
+
+QCalendarWidget {
+    background-color: #16213e;
+    color: #e0e0e0;
+}
+
+QComboBox {
+    background-color: #0d0d1a;
+    color: #ffffff;
+    border: 1px solid #333355;
+    border-radius: 4px;
+    padding: 3px 6px;
+    font-size: 13px;
+}
+
+QComboBox:focus {
+    border-color: #00bcd4;
+}
+
+QComboBox QAbstractItemView {
+    background-color: #16213e;
+    color: #e0e0e0;
+    selection-background-color: #0f3460;
+}
+
+QCheckBox {
+    color: #e0e0e0;
+    spacing: 6px;
+}
+
+QCheckBox::indicator {
+    width: 16px;
+    height: 16px;
+    border: 1px solid #333355;
+    border-radius: 3px;
+    background: #0d0d1a;
+}
+
+QCheckBox::indicator:checked {
+    background: #00bcd4;
+    border-color: #00bcd4;
+}
+
+QProgressBar {
+    background-color: #0d0d1a;
+    border: 1px solid #333355;
+    border-radius: 4px;
+    color: #ffffff;
+    text-align: center;
+    font-size: 12px;
+    height: 22px;
+}
+
+QProgressBar::chunk {
+    background-color: #00bcd4;
+    border-radius: 3px;
+}
+
 /* ---- Toggle bit button ---- */
 QPushButton#toggle_btn_on {
     background-color: #1b5e20;
