@@ -1,0 +1,28 @@
+{
+  "plc": {
+    "ip_address": "192.168.1.10",
+    "slot": 0,
+    "poll_interval_ms": 500,
+    "tags": {
+      "bits":    ["Program:MainProgram.Bit1", "Program:MainProgram.Bit2"],
+      "dints":   ["Program:MainProgram.Count1", "Program:MainProgram.Count2"],
+      "strings": ["Program:MainProgram.PartID"]
+    }
+  },
+  "ftp": {
+    "port": 21,
+    "root_directory": "C:\\FTPRoot",
+    "passive_ports": [60000, 60100],
+    "max_connections": 10
+  },
+  "hmi": {
+    "fullscreen": true,
+    "title": "Machine HMI",
+    "poll_display_interval_ms": 500
+  },
+  "photos": {
+    "watch_directory": "C:\\FTPRoot",
+    "max_photos_displayed": 200,
+    "filename_pattern": "(?P<camera>[A-Za-z0-9]+)_(?P<date>\\d{8})_(?P<time>\\d{6})_(?P<part>[^.]+)"
+  }
+}

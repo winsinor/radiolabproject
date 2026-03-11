@@ -1,0 +1,4 @@
+pylogix==0.9.2
+pyftpdlib==1.5.9
+PyQt5==5.15.10
+Pillow==10.3.0

@@ -1,0 +1,179 @@
+"""
+MainWindow — full-screen industrial HMI window.
+
+Layout:
+  ┌──────────────────────────────────────────────────────┐
+  │  [Title]          [● PLC Connected]  [PHOTOS] button │
+  │  ─────────────────────────────────────────────────── │
+  │                                                      │
+  │               PLCPanel (scrollable)                  │
+  │                                                      │
+  │  ─────────────────────────────────────────────────── │
+  │  Status bar: last updated | FTP connections           │
+  └──────────────────────────────────────────────────────┘
+
+The [PHOTOS] button opens a PhotoPopup dialog (non-modal).
+"""
+
+import logging
+import os
+from datetime import datetime
+from typing import Any, Callable, Dict, List
+
+from PyQt5.QtCore import Qt, QTimer
+from PyQt5.QtWidgets import (
+    QApplication,
+    QHBoxLayout,
+    QLabel,
+    QMainWindow,
+    QPushButton,
+    QStatusBar,
+    QVBoxLayout,
+    QWidget,
+)
+
+from ftp.photo_manager import PhotoManager
+from hmi.photo_popup import PhotoPopup
+from hmi.plc_panel import PLCPanel
+
+logger = logging.getLogger("hmi.main_window")
+
+
+class MainWindow(QMainWindow):
+    def __init__(
+        self,
+        bits: List[str],
+        dints: List[str],
+        strings: List[str],
+        write_callback: Callable[[str, Any], None],
+        photo_manager: PhotoManager,
+        title: str = "Machine HMI",
+        fullscreen: bool = True,
+    ):
+        super().__init__()
+        self._photo_manager = photo_manager
+        self._popup: PhotoPopup | None = None
+        self._ftp_connection_count = 0
+
+        self.setWindowTitle(title)
+
+        # Apply stylesheet
+        qss_path = os.path.join(os.path.dirname(__file__), "resources", "style.qss")
+        if os.path.isfile(qss_path):
+            with open(qss_path, "r", encoding="utf-8") as f:
+                self.setStyleSheet(f.read())
+
+        # Central widget
+        central = QWidget()
+        self.setCentralWidget(central)
+        root_layout = QVBoxLayout(central)
+        root_layout.setContentsMargins(10, 8, 10, 4)
+        root_layout.setSpacing(8)
+
+        # ---- Header bar ----
+        header = QHBoxLayout()
+
+        title_label = QLabel(title)
+        title_label.setObjectName("section_header")
+        title_label.setStyleSheet(
+            "font-size: 22px; font-weight: bold; color: #00bcd4;"
+        )
+
+        self._conn_label = QLabel("● Connecting…")
+        self._conn_label.setObjectName("conn_err")
+        self._conn_label.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+
+        photos_btn = QPushButton("PHOTOS")
+        photos_btn.setObjectName("photos_btn")
+        photos_btn.clicked.connect(self._open_photos)
+
+        header.addWidget(title_label, 1)
+        header.addWidget(self._conn_label)
+        header.addSpacing(16)
+        header.addWidget(photos_btn)
+
+        root_layout.addLayout(header)
+
+        # ---- PLC Panel ----
+        self._plc_panel = PLCPanel(
+            bits=bits,
+            dints=dints,
+            strings=strings,
+            write_callback=write_callback,
+        )
+        root_layout.addWidget(self._plc_panel, 1)
+
+        # ---- Status bar ----
+        self._status_bar = QStatusBar()
+        self.setStatusBar(self._status_bar)
+        self._status_bar.showMessage("Starting…")
+
+        # Timer to update status bar timestamp
+        self._status_timer = QTimer(self)
+        self._status_timer.timeout.connect(self._update_status_bar)
+        self._status_timer.start(1000)
+
+        if fullscreen:
+            self.showFullScreen()
+        else:
+            self.showMaximized()
+
+    # ------------------------------------------------------------------
+    # Slots connected by main.py
+    # ------------------------------------------------------------------
+
+    def on_tags_updated(self, tag_values: Dict[str, Any]) -> None:
+        self._plc_panel.on_tags_updated(tag_values)
+        self._last_update = datetime.now()
+
+    def on_connection_status(self, connected: bool) -> None:
+        if connected:
+            self._conn_label.setText("● PLC Connected")
+            self._conn_label.setObjectName("conn_ok")
+        else:
+            self._conn_label.setText("● PLC Disconnected")
+            self._conn_label.setObjectName("conn_err")
+        self._conn_label.style().unpolish(self._conn_label)
+        self._conn_label.style().polish(self._conn_label)
+
+    def on_ftp_connection_count(self, count: int) -> None:
+        self._ftp_connection_count = count
+
+    # ------------------------------------------------------------------
+    # Photos popup
+    # ------------------------------------------------------------------
+
+    def _open_photos(self) -> None:
+        if self._popup is None or not self._popup.isVisible():
+            self._popup = PhotoPopup(self._photo_manager, parent=self)
+            # Apply same stylesheet
+            self._popup.setStyleSheet(self.styleSheet())
+        self._popup.show()
+        self._popup.raise_()
+        self._popup.activateWindow()
+
+    def notify_new_photo(self, path: str) -> None:
+        """Called (via signal) when FTP server receives a new photo."""
+        if self._popup is not None and self._popup.isVisible():
+            self._popup.notify_new_photo(path)
+
+    # ------------------------------------------------------------------
+    # Status bar
+    # ------------------------------------------------------------------
+
+    def _update_status_bar(self) -> None:
+        ts = getattr(self, "_last_update", None)
+        if ts:
+            msg = f"Last PLC update: {ts.strftime('%H:%M:%S')}   |   FTP connections: {self._ftp_connection_count}"
+        else:
+            msg = "Waiting for PLC data…"
+        self._status_bar.showMessage(msg)
+
+    # ------------------------------------------------------------------
+    # Close
+    # ------------------------------------------------------------------
+
+    def closeEvent(self, event) -> None:
+        if self._popup:
+            self._popup.close()
+        event.accept()

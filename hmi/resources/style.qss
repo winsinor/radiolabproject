@@ -1,0 +1,261 @@
+/* =========================================================
+   Industrial Dark Theme — Machine HMI
+   ========================================================= */
+
+QMainWindow, QDialog, QWidget {
+    background-color: #1a1a2e;
+    color: #e0e0e0;
+    font-family: "Segoe UI", "Arial", sans-serif;
+    font-size: 14px;
+}
+
+/* ---- Section headers ---- */
+QLabel#section_header {
+    font-size: 16px;
+    font-weight: bold;
+    color: #00bcd4;
+    padding: 4px 0px;
+    border-bottom: 1px solid #00bcd4;
+}
+
+/* ---- Tag name labels ---- */
+QLabel#tag_label {
+    color: #b0bec5;
+    font-size: 13px;
+}
+
+/* ---- Value display labels ---- */
+QLabel#value_label {
+    color: #ffffff;
+    font-size: 15px;
+    font-weight: bold;
+    background-color: #0d0d1a;
+    border: 1px solid #333355;
+    border-radius: 4px;
+    padding: 2px 8px;
+    min-width: 80px;
+}
+
+/* ---- Bit indicator (LED) ---- */
+QLabel#bit_on {
+    color: #1a1a2e;
+    background-color: #00e676;
+    border-radius: 10px;
+    min-width: 20px;
+    max-width: 20px;
+    min-height: 20px;
+    max-height: 20px;
+    font-weight: bold;
+    qproperty-alignment: AlignCenter;
+}
+
+QLabel#bit_off {
+    color: #1a1a2e;
+    background-color: #b71c1c;
+    border-radius: 10px;
+    min-width: 20px;
+    max-width: 20px;
+    min-height: 20px;
+    max-height: 20px;
+    font-weight: bold;
+    qproperty-alignment: AlignCenter;
+}
+
+/* ---- Push buttons ---- */
+QPushButton {
+    background-color: #16213e;
+    color: #e0e0e0;
+    border: 1px solid #0f3460;
+    border-radius: 4px;
+    padding: 5px 14px;
+    font-size: 13px;
+}
+
+QPushButton:hover {
+    background-color: #0f3460;
+    border-color: #00bcd4;
+}
+
+QPushButton:pressed {
+    background-color: #00bcd4;
+    color: #1a1a2e;
+}
+
+QPushButton#write_btn {
+    background-color: #1b5e20;
+    border-color: #2e7d32;
+    color: #a5d6a7;
+}
+
+QPushButton#write_btn:hover {
+    background-color: #2e7d32;
+    color: #ffffff;
+}
+
+QPushButton#photos_btn {
+    background-color: #0d47a1;
+    border-color: #1565c0;
+    color: #90caf9;
+    font-size: 14px;
+    font-weight: bold;
+    padding: 8px 20px;
+}
+
+QPushButton#photos_btn:hover {
+    background-color: #1565c0;
+    color: #ffffff;
+}
+
+/* ---- Toggle bit button ---- */
+QPushButton#toggle_btn_on {
+    background-color: #1b5e20;
+    color: #a5d6a7;
+    border-color: #388e3c;
+    min-width: 60px;
+}
+
+QPushButton#toggle_btn_off {
+    background-color: #b71c1c;
+    color: #ef9a9a;
+    border-color: #c62828;
+    min-width: 60px;
+}
+
+/* ---- Line edits ---- */
+QLineEdit {
+    background-color: #0d0d1a;
+    color: #ffffff;
+    border: 1px solid #333355;
+    border-radius: 4px;
+    padding: 3px 6px;
+    font-size: 14px;
+}
+
+QLineEdit:focus {
+    border-color: #00bcd4;
+}
+
+QLineEdit[readOnly="true"] {
+    color: #90a4ae;
+}
+
+/* ---- Spin boxes ---- */
+QSpinBox, QDoubleSpinBox {
+    background-color: #0d0d1a;
+    color: #ffffff;
+    border: 1px solid #333355;
+    border-radius: 4px;
+    padding: 3px 6px;
+    font-size: 14px;
+}
+
+QSpinBox:focus, QDoubleSpinBox:focus {
+    border-color: #00bcd4;
+}
+
+/* ---- Scroll areas ---- */
+QScrollArea {
+    border: none;
+}
+
+QScrollBar:vertical {
+    background: #0d0d1a;
+    width: 12px;
+    border-radius: 6px;
+}
+
+QScrollBar::handle:vertical {
+    background: #333355;
+    border-radius: 6px;
+    min-height: 20px;
+}
+
+QScrollBar::handle:vertical:hover {
+    background: #00bcd4;
+}
+
+QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {
+    height: 0px;
+}
+
+/* ---- List widget (photo list) ---- */
+QListWidget {
+    background-color: #0d0d1a;
+    border: 1px solid #333355;
+    border-radius: 4px;
+    color: #e0e0e0;
+}
+
+QListWidget::item {
+    padding: 6px 4px;
+    border-bottom: 1px solid #1a1a2e;
+}
+
+QListWidget::item:selected {
+    background-color: #0f3460;
+    color: #ffffff;
+}
+
+QListWidget::item:hover {
+    background-color: #16213e;
+}
+
+/* ---- Status bar ---- */
+QStatusBar {
+    background-color: #0d0d1a;
+    color: #78909c;
+    font-size: 12px;
+}
+
+/* ---- Connection indicator ---- */
+QLabel#conn_ok {
+    color: #00e676;
+    font-weight: bold;
+    font-size: 13px;
+}
+
+QLabel#conn_err {
+    color: #ef5350;
+    font-weight: bold;
+    font-size: 13px;
+}
+
+/* ---- Group box ---- */
+QGroupBox {
+    border: 1px solid #333355;
+    border-radius: 6px;
+    margin-top: 10px;
+    padding-top: 8px;
+    font-size: 14px;
+    color: #00bcd4;
+}
+
+QGroupBox::title {
+    subcontrol-origin: margin;
+    left: 10px;
+    padding: 0 4px;
+}
+
+/* ---- Splitter handle ---- */
+QSplitter::handle {
+    background-color: #333355;
+}
+
+/* ---- Metadata table in photo popup ---- */
+QTableWidget {
+    background-color: #0d0d1a;
+    color: #e0e0e0;
+    gridline-color: #1a1a2e;
+    border: 1px solid #333355;
+}
+
+QTableWidget::item {
+    padding: 4px;
+}
+
+QHeaderView::section {
+    background-color: #16213e;
+    color: #00bcd4;
+    padding: 4px;
+    border: none;
+}
