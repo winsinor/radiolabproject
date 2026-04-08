@@ -6,17 +6,19 @@
 
 title Machine HMI
 
-:: Change to the project directory (edit this path if you move the project)
+:: Change to the project directory
 cd /d "%~dp0"
 
-:: Optional: activate a virtual environment if one exists
-if exist ".venv\Scripts\activate.bat" (
-    call .venv\Scripts\activate.bat
+:: Use venv Python directly if it exists, otherwise fall back to system Python
+if exist "%~dp0.venv\Scripts\python.exe" (
+    set PYTHON="%~dp0.venv\Scripts\python.exe"
+) else (
+    set PYTHON=python
 )
 
 :retry
 echo Starting Machine HMI...
-python main.py
+%PYTHON% main.py
 
 :: If the HMI exits unexpectedly, wait 5 seconds then restart
 echo HMI exited. Restarting in 5 seconds... (close this window to cancel)
