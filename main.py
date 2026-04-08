@@ -3,11 +3,13 @@ main.py — entry point for the Machine HMI application.
 
 Startup sequence:
   1. Load config.json
-  2. Start the FTP server (daemon thread)
-  3. Create the Qt application and MainWindow
-  4. Start the PLCPoller (QThread) and connect its signals
-  5. Enter the Qt event loop
-  6. On exit: stop PLCPoller cleanly
+  2. Normalise tag entries (plain strings → dicts with label)
+  3. Build and apply themed stylesheet from style_template.qss
+  4. Start the FTP server (daemon thread)
+  5. Create the Qt application and MainWindow
+  6. Start the PLCPoller (QThread) and connect its signals
+  7. Enter the Qt event loop
+  8. On exit: stop PLCPoller cleanly
 
 Run:
   python main.py
@@ -17,10 +19,9 @@ import json
 import logging
 import os
 import sys
-from typing import Any
+from typing import Any, List
 
-from PyQt5.QtCore import pyqtSlot
-from PyQt5.QtWidgets import QApplication, QMessageBox
+from PyQt5.QtWidgets import QApplication
 
 from ftp.photo_manager import PhotoManager
 from ftp.server import FTPServer
@@ -32,6 +33,10 @@ from utils.logger import setup_logger
 logger = setup_logger("hmi")
 
 CONFIG_PATH = os.path.join(os.path.dirname(__file__), "config.json")
+STYLE_TEMPLATE_PATH = os.path.join(
+    os.path.dirname(__file__), "hmi", "resources", "style_template.qss"
+)
+PROJECT_ROOT = os.path.dirname(os.path.abspath(__file__))
 
 
 def load_config() -> dict:
@@ -42,14 +47,78 @@ def load_config() -> dict:
         return json.load(f)
 
 
+def normalise_tag_entry(entry) -> dict:
+    """Convert plain string or dict tag entry to canonical dict form.
+
+    Plain string  → {"tag": entry, "label": <last segment>}
+    Dict          → same dict, with "label" defaulting to last tag segment
+    """
+    if isinstance(entry, str):
+        return {"tag": entry, "label": entry.split(".")[-1]}
+    if isinstance(entry, dict):
+        entry.setdefault("label", entry.get("tag", "").split(".")[-1])
+        return entry
+    logger.warning("Unexpected tag entry type %s: %r", type(entry), entry)
+    return {"tag": str(entry), "label": str(entry)}
+
+
+def normalise_tags(tags_cfg: dict) -> dict:
+    """Return a copy of the tags dict with all entries normalised to dicts."""
+    return {
+        "bits":    [normalise_tag_entry(e) for e in tags_cfg.get("bits",    [])],
+        "dints":   [normalise_tag_entry(e) for e in tags_cfg.get("dints",   [])],
+        "strings": [normalise_tag_entry(e) for e in tags_cfg.get("strings", [])],
+    }
+
+
+def build_stylesheet(theme: dict) -> str:
+    """Load style_template.qss and substitute {token} placeholders from theme."""
+    if not os.path.isfile(STYLE_TEMPLATE_PATH):
+        logger.warning("Style template not found: %s", STYLE_TEMPLATE_PATH)
+        return ""
+    with open(STYLE_TEMPLATE_PATH, "r", encoding="utf-8") as f:
+        qss = f.read()
+    for key, value in theme.items():
+        qss = qss.replace("{" + key + "}", value)
+    return qss
+
+
 def main() -> None:
     logger.info("=== Machine HMI starting ===")
 
     cfg = load_config()
-    plc_cfg    = cfg["plc"]
-    ftp_cfg    = cfg["ftp"]
-    hmi_cfg    = cfg["hmi"]
-    photo_cfg  = cfg["photos"]
+    plc_cfg   = cfg["plc"]
+    ftp_cfg   = cfg["ftp"]
+    hmi_cfg   = cfg["hmi"]
+    photo_cfg = cfg["photos"]
+
+    # ------------------------------------------------------------------
+    # Normalise tag entries
+    # ------------------------------------------------------------------
+    tag_dicts = normalise_tags(plc_cfg.get("tags", {}))
+    bit_dicts    = tag_dicts["bits"]
+    dint_dicts   = tag_dicts["dints"]
+    string_dicts = tag_dicts["strings"]
+
+    # Flat tag name lists used by the poller
+    bit_names    = [d["tag"] for d in bit_dicts]
+    dint_names   = [d["tag"] for d in dint_dicts]
+    string_names = [d["tag"] for d in string_dicts]
+
+    # Collect all diagram state/write tags so the poller reads them too
+    diagram_cfg = hmi_cfg.get("diagram", {})
+    if diagram_cfg.get("enabled", False):
+        extra_tags = set()
+        for ind in diagram_cfg.get("indicators", []):
+            extra_tags.add(ind.get("tag", ""))
+        for btn in diagram_cfg.get("buttons", []):
+            extra_tags.add(btn.get("write_tag", ""))
+            extra_tags.add(btn.get("state_tag", ""))
+        extra_tags.discard("")
+        # Add any diagram-only tags as bit reads
+        for t in extra_tags:
+            if t not in bit_names:
+                bit_names.append(t)
 
     # ------------------------------------------------------------------
     # 1. FTP server
@@ -70,11 +139,19 @@ def main() -> None:
     ftp_server.start()
 
     # ------------------------------------------------------------------
-    # 2. Qt application + MainWindow
+    # 2. Qt application
     # ------------------------------------------------------------------
     app = QApplication(sys.argv)
     app.setApplicationName(hmi_cfg.get("title", "Machine HMI"))
 
+    theme = hmi_cfg.get("theme", {})
+    stylesheet = build_stylesheet(theme)
+    if stylesheet:
+        app.setStyleSheet(stylesheet)
+
+    # ------------------------------------------------------------------
+    # 3. PLC write callback
+    # ------------------------------------------------------------------
     plc_client = PLCClient(
         ip_address=plc_cfg["ip_address"],
         slot=plc_cfg.get("slot", 0),
@@ -86,34 +163,34 @@ def main() -> None:
         if not ok:
             logger.warning("Write failed: %s = %r", tag, value)
 
-    tags = plc_cfg.get("tags", {})
-    bits    = tags.get("bits",    [])
-    dints   = tags.get("dints",   [])
-    strings = tags.get("strings", [])
-
+    # ------------------------------------------------------------------
+    # 4. MainWindow
+    # ------------------------------------------------------------------
     window = MainWindow(
-        bits=bits,
-        dints=dints,
-        strings=strings,
+        bit_dicts=bit_dicts,
+        dint_dicts=dint_dicts,
+        string_dicts=string_dicts,
         write_callback=write_tag,
         photo_manager=photo_manager,
         title=hmi_cfg.get("title", "Machine HMI"),
         fullscreen=hmi_cfg.get("fullscreen", True),
+        diagram_cfg=diagram_cfg,
+        theme=theme,
+        project_root=PROJECT_ROOT,
     )
 
-    # Wire FTP on_file_received → window.notify_new_photo
-    # (Re-assign server's callback now that the window exists)
+    # Wire FTP callback now that the window exists (avoids race condition)
     ftp_server.on_file_received = window.notify_new_photo
 
     # ------------------------------------------------------------------
-    # 3. PLC poller
+    # 5. PLC poller
     # ------------------------------------------------------------------
     poller = PLCPoller(
         ip_address=plc_cfg["ip_address"],
         slot=plc_cfg.get("slot", 0),
-        bits=bits,
-        dints=dints,
-        strings=strings,
+        bits=bit_names,
+        dints=dint_names,
+        strings=string_names,
         poll_interval_ms=plc_cfg.get("poll_interval_ms", 500),
     )
 
@@ -121,15 +198,19 @@ def main() -> None:
     poller.connection_status.connect(window.on_connection_status)
     poller.start()
 
-    logger.info("HMI ready — PLC: %s  FTP port: %d", plc_cfg["ip_address"], ftp_cfg.get("port", 21))
+    logger.info(
+        "HMI ready — PLC: %s  FTP port: %d",
+        plc_cfg["ip_address"],
+        ftp_cfg.get("port", 21),
+    )
 
     # ------------------------------------------------------------------
-    # 4. Run event loop
+    # 6. Run event loop
     # ------------------------------------------------------------------
     exit_code = app.exec_()
 
     # ------------------------------------------------------------------
-    # 5. Cleanup
+    # 7. Cleanup
     # ------------------------------------------------------------------
     logger.info("Shutting down…")
     poller.stop()

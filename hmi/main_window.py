@@ -1,16 +1,19 @@
 """
 MainWindow — full-screen industrial HMI window.
 
-Layout:
+Layout (diagram disabled):
   ┌──────────────────────────────────────────────────────────────┐
   │  [Title]   [● PLC Connected]   [PHOTOS] button  [EXPORT] btn │
   │  ─────────────────────────────────────────────────────────── │
-  │                                                              │
   │               PLCPanel (scrollable)                          │
-  │                                                              │
   │  ─────────────────────────────────────────────────────────── │
   │  Status bar: last updated | FTP connections                   │
   └──────────────────────────────────────────────────────────────┘
+
+Layout (diagram enabled):
+  Header bar — same as above
+  DiagramView (background image + indicators + buttons)
+  PLCPanel    (scrollable, below diagram)
 
 [PHOTOS] opens a PhotoPopup dialog (non-modal).
 [EXPORT] opens an ExportDialog to copy filtered files to a USB drive.
@@ -19,15 +22,16 @@ Layout:
 import logging
 import os
 from datetime import datetime
-from typing import Any, Callable, Dict, List
+from typing import Any, Callable, Dict, List, Optional
 
 from PyQt5.QtCore import Qt, QTimer
 from PyQt5.QtWidgets import (
-    QApplication,
     QHBoxLayout,
     QLabel,
     QMainWindow,
     QPushButton,
+    QScrollArea,
+    QSizePolicy,
     QStatusBar,
     QVBoxLayout,
     QWidget,
@@ -44,26 +48,24 @@ logger = logging.getLogger("hmi.main_window")
 class MainWindow(QMainWindow):
     def __init__(
         self,
-        bits: List[str],
-        dints: List[str],
-        strings: List[str],
+        bit_dicts: List[dict],
+        dint_dicts: List[dict],
+        string_dicts: List[dict],
         write_callback: Callable[[str, Any], None],
         photo_manager: PhotoManager,
         title: str = "Machine HMI",
         fullscreen: bool = True,
+        diagram_cfg: Optional[dict] = None,
+        theme: Optional[dict] = None,
+        project_root: str = "",
     ):
         super().__init__()
         self._photo_manager = photo_manager
-        self._popup: PhotoPopup | None = None
+        self._popup: Optional[PhotoPopup] = None
         self._ftp_connection_count = 0
+        self._diagram_view = None
 
         self.setWindowTitle(title)
-
-        # Apply stylesheet
-        qss_path = os.path.join(os.path.dirname(__file__), "resources", "style.qss")
-        if os.path.isfile(qss_path):
-            with open(qss_path, "r", encoding="utf-8") as f:
-                self.setStyleSheet(f.read())
 
         # Central widget
         central = QWidget()
@@ -102,12 +104,35 @@ class MainWindow(QMainWindow):
 
         root_layout.addLayout(header)
 
+        # ---- Optional Diagram View ----
+        if diagram_cfg and diagram_cfg.get("enabled", False):
+            try:
+                from hmi.diagram_view import DiagramView
+                self._diagram_view = DiagramView(
+                    diagram_cfg=diagram_cfg,
+                    theme=theme or {},
+                    write_callback=write_callback,
+                    project_root=project_root,
+                    parent=central,
+                )
+                # Wrap in a scroll area in case diagram is larger than window
+                diag_scroll = QScrollArea()
+                diag_scroll.setWidgetResizable(False)
+                diag_scroll.setWidget(self._diagram_view)
+                diag_scroll.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
+                root_layout.addWidget(diag_scroll)
+                logger.info("DiagramView added to layout")
+            except Exception as exc:
+                logger.error("Failed to create DiagramView: %s", exc)
+                self._diagram_view = None
+
         # ---- PLC Panel ----
         self._plc_panel = PLCPanel(
-            bits=bits,
-            dints=dints,
-            strings=strings,
+            bit_dicts=bit_dicts,
+            dint_dicts=dint_dicts,
+            string_dicts=string_dicts,
             write_callback=write_callback,
+            project_root=project_root,
         )
         root_layout.addWidget(self._plc_panel, 1)
 
@@ -116,7 +141,6 @@ class MainWindow(QMainWindow):
         self.setStatusBar(self._status_bar)
         self._status_bar.showMessage("Starting…")
 
-        # Timer to update status bar timestamp
         self._status_timer = QTimer(self)
         self._status_timer.timeout.connect(self._update_status_bar)
         self._status_timer.start(1000)
@@ -132,6 +156,8 @@ class MainWindow(QMainWindow):
 
     def on_tags_updated(self, tag_values: Dict[str, Any]) -> None:
         self._plc_panel.on_tags_updated(tag_values)
+        if self._diagram_view is not None:
+            self._diagram_view.update_tags(tag_values)
         self._last_update = datetime.now()
 
     def on_connection_status(self, connected: bool) -> None:
@@ -180,7 +206,10 @@ class MainWindow(QMainWindow):
     def _update_status_bar(self) -> None:
         ts = getattr(self, "_last_update", None)
         if ts:
-            msg = f"Last PLC update: {ts.strftime('%H:%M:%S')}   |   FTP connections: {self._ftp_connection_count}"
+            msg = (
+                f"Last PLC update: {ts.strftime('%H:%M:%S')}   |   "
+                f"FTP connections: {self._ftp_connection_count}"
+            )
         else:
             msg = "Waiting for PLC data…"
         self._status_bar.showMessage(msg)

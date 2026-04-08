@@ -4,9 +4,25 @@
     "slot": 0,
     "poll_interval_ms": 500,
     "tags": {
-      "bits":    ["Program:MainProgram.Bit1", "Program:MainProgram.Bit2"],
-      "dints":   ["Program:MainProgram.Count1", "Program:MainProgram.Count2"],
-      "strings": ["Program:MainProgram.PartID"]
+      "bits": [
+        {
+          "tag":      "Program:MainProgram.Bit1",
+          "label":    "Conveyor Running",
+          "icon_on":  "icons/conveyor_on.png",
+          "icon_off": "icons/conveyor_off.png"
+        },
+        {
+          "tag":   "Program:MainProgram.Bit2",
+          "label": "Fault Active"
+        }
+      ],
+      "dints": [
+        { "tag": "Program:MainProgram.Count1", "label": "Part Count" },
+        { "tag": "Program:MainProgram.Count2", "label": "Reject Count" }
+      ],
+      "strings": [
+        { "tag": "Program:MainProgram.PartID", "label": "Part ID" }
+      ]
     }
   },
   "ftp": {
@@ -18,7 +34,53 @@
   "hmi": {
     "fullscreen": true,
     "title": "Machine HMI",
-    "poll_display_interval_ms": 500
+    "poll_display_interval_ms": 500,
+    "theme": {
+      "background": "#1a1a2e",
+      "accent":     "#00bcd4",
+      "on_color":   "#00e676",
+      "off_color":  "#b71c1c",
+      "text":       "#e0e0e0",
+      "panel_bg":   "#0d0d1a"
+    },
+    "diagram": {
+      "enabled": false,
+      "image":   "diagrams/machine.png",
+      "indicators": [
+        { "tag": "Program:MainProgram.Bit1", "x": 250, "y": 180, "size": 30 },
+        { "tag": "Program:MainProgram.Bit2", "x": 410, "y": 320, "size": 30 }
+      ],
+      "buttons": [
+        {
+          "label":      "Start Conveyor",
+          "x": 100,
+          "y": 200,
+          "width": 150,
+          "height": 60,
+          "font_size":  14,
+          "font_bold":  true,
+          "color_on":   "#00e676",
+          "color_off":  "#b71c1c",
+          "text_color": "#ffffff",
+          "write_tag":  "Program:MainProgram.StartCmd",
+          "state_tag":  "Program:MainProgram.Bit1"
+        },
+        {
+          "label":      "Reset Fault",
+          "x": 300,
+          "y": 200,
+          "width": 120,
+          "height": 60,
+          "font_size":  12,
+          "font_bold":  false,
+          "color_on":   "#ffb300",
+          "color_off":  "#37474f",
+          "text_color": "#ffffff",
+          "write_tag":  "Program:MainProgram.ResetCmd",
+          "state_tag":  "Program:MainProgram.Bit2"
+        }
+      ]
+    }
   },
   "photos": {
     "watch_directory": "C:\\FTPRoot",

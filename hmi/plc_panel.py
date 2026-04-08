@@ -1,20 +1,21 @@
 """
 PLCPanel — QWidget that displays live PLC tag values and provides write controls.
 
-Layout per tag type:
-  BOOL  : [LED indicator]  Tag Name   [Current: ON/OFF]  [Toggle] button
-  DINT  : Tag Name   [LCD value display]   [SpinBox]  [Write] button
-  STRING: Tag Name   [Read-only display]   [Text input]  [Write] button
+Accepts normalised tag dicts ({"tag": "...", "label": "...", optional icon fields}).
+Call on_tags_updated(dict) from the main thread to refresh all displays.
 
-The panel is built dynamically from the tag lists passed in __init__.
-Call on_tags_updated(dict) from the main thread (connected to PLCPoller signal)
-to refresh all displays.
+Layout per tag type:
+  BOOL  : [LED / icon]  Label   [Current: ON/OFF]  [Toggle] button
+  DINT  : Label   [LCD value display]   [SpinBox]  [Write] button
+  STRING: Label   [Read-only display]   [Text input]  [Write] button
 """
 
 import logging
+import os
 from typing import Any, Callable, Dict, List, Optional
 
 from PyQt5.QtCore import Qt
+from PyQt5.QtGui import QPixmap
 from PyQt5.QtWidgets import (
     QGroupBox,
     QHBoxLayout,
@@ -31,24 +32,31 @@ from PyQt5.QtWidgets import (
 
 logger = logging.getLogger("hmi.plc_panel")
 
+# Icon size for bit indicators when image icons are used
+ICON_SIZE = 24
+
 
 class PLCPanel(QWidget):
     def __init__(
         self,
-        bits: List[str],
-        dints: List[str],
-        strings: List[str],
+        bit_dicts: List[dict],
+        dint_dicts: List[dict],
+        string_dicts: List[dict],
         write_callback: Callable[[str, Any], None],
+        project_root: str = "",
         parent=None,
     ):
         super().__init__(parent)
         self._write = write_callback
+        self._project_root = project_root
 
-        # State caches
-        self._bit_state: Dict[str, bool] = {t: False for t in bits}
+        # State caches keyed by tag name
+        self._bit_state: Dict[str, bool] = {d["tag"]: False for d in bit_dicts}
 
-        # Widget registries
+        # Widget registries keyed by tag name
         self._bit_led: Dict[str, QLabel] = {}
+        self._bit_icon_on: Dict[str, Optional[QPixmap]] = {}
+        self._bit_icon_off: Dict[str, Optional[QPixmap]] = {}
         self._bit_val: Dict[str, QLabel] = {}
         self._bit_toggle: Dict[str, QPushButton] = {}
 
@@ -72,12 +80,12 @@ class PLCPanel(QWidget):
         layout.setContentsMargins(6, 6, 6, 6)
         layout.setSpacing(14)
 
-        if bits:
-            layout.addWidget(self._build_bits_group(bits))
-        if dints:
-            layout.addWidget(self._build_dints_group(dints))
-        if strings:
-            layout.addWidget(self._build_strings_group(strings))
+        if bit_dicts:
+            layout.addWidget(self._build_bits_group(bit_dicts))
+        if dint_dicts:
+            layout.addWidget(self._build_dints_group(dint_dicts))
+        if string_dicts:
+            layout.addWidget(self._build_strings_group(string_dicts))
 
         layout.addStretch()
         scroll_area.setWidget(container)
@@ -87,21 +95,49 @@ class PLCPanel(QWidget):
     # Group builders
     # ------------------------------------------------------------------
 
-    def _build_bits_group(self, tags: List[str]) -> QGroupBox:
+    def _load_pixmap(self, path: str) -> Optional[QPixmap]:
+        """Load a pixmap relative to project root. Returns None on failure."""
+        if not path:
+            return None
+        full = os.path.join(self._project_root, "hmi", "resources", path) \
+            if not os.path.isabs(path) else path
+        # Also try relative to project root directly
+        if not os.path.isfile(full):
+            full = os.path.join(self._project_root, path)
+        if not os.path.isfile(full):
+            return None
+        pm = QPixmap(full)
+        if pm.isNull():
+            return None
+        return pm.scaled(ICON_SIZE, ICON_SIZE, Qt.KeepAspectRatio, Qt.SmoothTransformation)
+
+    def _build_bits_group(self, tag_dicts: List[dict]) -> QGroupBox:
         group = QGroupBox("Digital Bits (BOOL)")
         vbox = QVBoxLayout(group)
         vbox.setSpacing(6)
 
-        for tag in tags:
-            row = QHBoxLayout()
+        for d in tag_dicts:
+            tag   = d["tag"]
+            label = d.get("label", tag.split(".")[-1])
+            row   = QHBoxLayout()
             row.setSpacing(10)
 
+            # Indicator: image icon if configured, else CSS LED dot
             led = QLabel()
-            led.setObjectName("bit_off")
-            led.setFixedSize(20, 20)
+            icon_on_pm  = self._load_pixmap(d.get("icon_on",  ""))
+            icon_off_pm = self._load_pixmap(d.get("icon_off", ""))
+            self._bit_icon_on[tag]  = icon_on_pm
+            self._bit_icon_off[tag] = icon_off_pm
+
+            if icon_off_pm:
+                led.setPixmap(icon_off_pm)
+                led.setFixedSize(ICON_SIZE, ICON_SIZE)
+            else:
+                led.setObjectName("bit_off")
+                led.setFixedSize(20, 20)
             self._bit_led[tag] = led
 
-            name_label = QLabel(self._short(tag))
+            name_label = QLabel(label)
             name_label.setObjectName("tag_label")
             name_label.setMinimumWidth(200)
             name_label.setToolTip(tag)
@@ -126,16 +162,18 @@ class PLCPanel(QWidget):
 
         return group
 
-    def _build_dints_group(self, tags: List[str]) -> QGroupBox:
+    def _build_dints_group(self, tag_dicts: List[dict]) -> QGroupBox:
         group = QGroupBox("Integer Values (DINT)")
         vbox = QVBoxLayout(group)
         vbox.setSpacing(6)
 
-        for tag in tags:
-            row = QHBoxLayout()
+        for d in tag_dicts:
+            tag   = d["tag"]
+            label = d.get("label", tag.split(".")[-1])
+            row   = QHBoxLayout()
             row.setSpacing(10)
 
-            name_label = QLabel(self._short(tag))
+            name_label = QLabel(label)
             name_label.setObjectName("tag_label")
             name_label.setMinimumWidth(200)
             name_label.setToolTip(tag)
@@ -167,16 +205,18 @@ class PLCPanel(QWidget):
 
         return group
 
-    def _build_strings_group(self, tags: List[str]) -> QGroupBox:
+    def _build_strings_group(self, tag_dicts: List[dict]) -> QGroupBox:
         group = QGroupBox("String Values (STRING)")
         vbox = QVBoxLayout(group)
         vbox.setSpacing(6)
 
-        for tag in tags:
-            row = QHBoxLayout()
+        for d in tag_dicts:
+            tag   = d["tag"]
+            label = d.get("label", tag.split(".")[-1])
+            row   = QHBoxLayout()
             row.setSpacing(10)
 
-            name_label = QLabel(self._short(tag))
+            name_label = QLabel(label)
             name_label.setObjectName("tag_label")
             name_label.setMinimumWidth(200)
             name_label.setToolTip(tag)
@@ -213,20 +253,33 @@ class PLCPanel(QWidget):
 
     def on_tags_updated(self, tag_values: Dict[str, Any]) -> None:
         for tag, led in self._bit_led.items():
-            val = tag_values.get(tag)
+            val   = tag_values.get(tag)
             state = bool(val) if val is not None else False
             self._bit_state[tag] = state
+
+            icon_on  = self._bit_icon_on.get(tag)
+            icon_off = self._bit_icon_off.get(tag)
+
+            if icon_on or icon_off:
+                # Image-icon mode: swap pixmap
+                pm = (icon_on if state else icon_off) or (icon_off if not state else icon_on)
+                if pm:
+                    led.setPixmap(pm)
+            else:
+                # CSS LED dot mode
+                if state:
+                    led.setObjectName("bit_on")
+                else:
+                    led.setObjectName("bit_off")
+                led.style().unpolish(led)
+                led.style().polish(led)
+
             if state:
-                led.setObjectName("bit_on")
                 self._bit_val[tag].setText("ON")
                 self._bit_toggle[tag].setObjectName("toggle_btn_on")
             else:
-                led.setObjectName("bit_off")
                 self._bit_val[tag].setText("OFF")
                 self._bit_toggle[tag].setObjectName("toggle_btn_off")
-            # Force style re-evaluation after objectName change
-            led.style().unpolish(led)
-            led.style().polish(led)
             self._bit_toggle[tag].style().unpolish(self._bit_toggle[tag])
             self._bit_toggle[tag].style().polish(self._bit_toggle[tag])
 
@@ -259,12 +312,3 @@ class PLCPanel(QWidget):
         val = self._str_input[tag].text()
         logger.info("Write STRING %s = %r", tag, val)
         self._write(tag, val)
-
-    # ------------------------------------------------------------------
-    # Helpers
-    # ------------------------------------------------------------------
-
-    @staticmethod
-    def _short(tag: str) -> str:
-        """Return just the last segment of a tag path for display."""
-        return tag.split(".")[-1] if "." in tag else tag
