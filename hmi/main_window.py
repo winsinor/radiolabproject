@@ -146,7 +146,19 @@ class MainWindow(QMainWindow):
         self._status_timer.start(1000)
 
         if fullscreen:
-            self.showFullScreen()
+            # Use maximized + frameless instead of showFullScreen().
+            # showFullScreen() sets exclusive fullscreen mode (like a video game),
+            # which forces the Windows compositor to toggle every time any other
+            # window (photo popup, export dialog) receives mouse focus — causing
+            # the "screen refresh / disconnected" flash the user sees.
+            # Maximized + FramelessWindowHint is visually identical but stays in
+            # the normal composited desktop mode, so dialogs overlay cleanly.
+            self.setWindowFlags(
+                Qt.Window
+                | Qt.FramelessWindowHint
+                | Qt.WindowStaysOnTopHint
+            )
+            self.showMaximized()
         else:
             self.showMaximized()
 
