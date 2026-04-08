@@ -1,0 +1,938 @@
+"""
+DiagramEditorDialog — visual drag-and-drop editor for the HMI diagram layout.
+
+Layout:
+  ┌────────────────────────────────────────────────────────────────────┐
+  │ [Load Image]  [Clear Image]  [Clear All]    [Diagram:ON] [Save]   │  ← toolbar
+  ├──────────┬─────────────────────────────────────┬───────────────────┤
+  │ PALETTE  │            CANVAS                   │   PROPERTIES      │
+  │          │                                     │                   │
+  │ ┌──────┐ │  background image (to scale)        │ Tag: [         ]  │
+  │ │  ●   │ │  + draggable indicator overlays     │ X:   [spin]       │
+  │ │ Ind. │ │  + draggable button overlays         │ Y:   [spin]       │
+  │ └──────┘ │  + draggable text-label overlays     │ Size:[spin]       │
+  │ ┌──────┐ │                                     │                   │
+  │ │[BTN] │ │  Drag items from palette.            │ [Delete Item]     │
+  │ │Button│ │  Click to select; Delete to remove.  │                   │
+  │ └──────┘ │  Drag selected item to reposition.  │                   │
+  │ ┌──────┐ │                                     │                   │
+  │ │ TEXT │ │                                     │                   │
+  │ │Label │ │                                     │                   │
+  │ └──────┘ │                                     │                   │
+  └──────────┴─────────────────────────────────────┴───────────────────┘
+
+Saves indicators, buttons, and text_labels back to config.json.
+Restart the HMI to apply changes.
+"""
+
+import copy
+import json
+import logging
+import os
+from typing import Dict, List, Optional
+
+from PyQt5.QtCore import QMimeData, QPoint, QRect, Qt, pyqtSignal
+from PyQt5.QtGui import (
+    QBrush, QColor, QDrag, QFont, QFontMetrics, QPainter, QPen, QPixmap,
+)
+from PyQt5.QtWidgets import (
+    QColorDialog, QDialog, QFileDialog, QFormLayout, QFrame,
+    QHBoxLayout, QLabel, QLineEdit, QMessageBox, QPushButton,
+    QScrollArea, QSizePolicy, QSpinBox, QSplitter, QVBoxLayout, QWidget,
+)
+
+logger = logging.getLogger("hmi.diagram_editor")
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Constants
+# ─────────────────────────────────────────────────────────────────────────────
+ITEM_INDICATOR  = "indicator"
+ITEM_BUTTON     = "button"
+ITEM_TEXT_LABEL = "text_label"
+PALETTE_MIME    = "application/x-diagram-palette"
+
+# Editor-only "_" prefixed keys are stripped when writing to config.json
+_DEFAULT_INDICATOR: dict = {
+    "type": ITEM_INDICATOR,
+    "tag": "",
+    "x": 100, "y": 100,
+    "size": 30,
+    "_color": "#00e676",
+}
+_DEFAULT_BUTTON: dict = {
+    "type": ITEM_BUTTON,
+    "label": "Button",
+    "x": 100, "y": 100,
+    "width": 120, "height": 50,
+    "font_size": 12,
+    "font_bold": False,
+    "color_on": "#00e676",
+    "color_off": "#b71c1c",
+    "text_color": "#ffffff",
+    "write_tag": "",
+    "state_tag": "",
+}
+_DEFAULT_TEXT: dict = {
+    "type": ITEM_TEXT_LABEL,
+    "text": "Label",
+    "x": 100, "y": 100,
+    "font_size": 12,
+    "bold": False,
+    "color": "#ffffff",
+}
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Canvas overlay items
+# ─────────────────────────────────────────────────────────────────────────────
+
+class OverlayItem(QWidget):
+    """
+    Base class for draggable, selectable items placed on the EditorCanvas.
+    Subclasses must implement _sync_pos_to_cfg() and _refresh_geometry().
+    """
+    selected_signal = pyqtSignal(object)   # emits self on click
+    moved_signal    = pyqtSignal(object)   # emits self after drag step
+
+    _HANDLE = 8  # corner-handle pixel size
+
+    def __init__(self, cfg: dict, parent: QWidget):
+        super().__init__(parent)
+        self.cfg = cfg
+        self._selected = False
+        self._drag_offset = QPoint()
+        self.setCursor(Qt.SizeAllCursor)
+
+    def set_selected(self, val: bool) -> None:
+        self._selected = val
+        self.update()
+
+    # ── mouse ──────────────────────────────────────────────────────────────
+
+    def mousePressEvent(self, event) -> None:
+        if event.button() == Qt.LeftButton:
+            self._drag_offset = event.pos()
+            self.selected_signal.emit(self)
+            self.raise_()
+
+    def mouseMoveEvent(self, event) -> None:
+        if not (event.buttons() & Qt.LeftButton):
+            return
+        new_pos = self.mapToParent(event.pos() - self._drag_offset)
+        parent = self.parentWidget()
+        if parent:
+            new_pos.setX(max(0, min(new_pos.x(), parent.width()  - self.width())))
+            new_pos.setY(max(0, min(new_pos.y(), parent.height() - self.height())))
+        self.move(new_pos)
+        self._sync_pos_to_cfg()
+        self.moved_signal.emit(self)
+
+    def mouseReleaseEvent(self, _event) -> None:
+        pass
+
+    # ── subclass contract ──────────────────────────────────────────────────
+
+    def _sync_pos_to_cfg(self) -> None:
+        """Write current widget position back into self.cfg."""
+        raise NotImplementedError
+
+    def _refresh_geometry(self) -> None:
+        """Resize and reposition widget to match self.cfg values."""
+        raise NotImplementedError
+
+    # ── selection border ───────────────────────────────────────────────────
+
+    def _paint_selection_border(self, painter: QPainter) -> None:
+        if not self._selected:
+            return
+        painter.setPen(QPen(QColor("#00bcd4"), 2, Qt.DashLine))
+        painter.setBrush(Qt.NoBrush)
+        painter.drawRect(1, 1, self.width() - 2, self.height() - 2)
+        h = self._HANDLE
+        painter.setPen(Qt.NoPen)
+        painter.setBrush(QBrush(QColor("#00bcd4")))
+        for cx, cy in [
+            (0, 0), (self.width() - h, 0),
+            (0, self.height() - h), (self.width() - h, self.height() - h),
+        ]:
+            painter.drawRect(cx, cy, h, h)
+
+
+class IndicatorOverlay(OverlayItem):
+    """Filled circle representing a PLC indicator."""
+    _PAD = 16
+
+    def __init__(self, cfg: dict, parent: QWidget):
+        super().__init__(cfg, parent)
+        self._refresh_geometry()
+
+    def _sync_pos_to_cfg(self) -> None:
+        d = self.width()
+        self.cfg["x"] = self.x() + d // 2
+        self.cfg["y"] = self.y() + d // 2
+
+    def _refresh_geometry(self) -> None:
+        size = self.cfg.get("size", 20)
+        d = size + self._PAD * 2
+        self.resize(d, d)
+        self.move(
+            self.cfg.get("x", 0) - d // 2,
+            self.cfg.get("y", 0) - d // 2,
+        )
+
+    def paintEvent(self, _event) -> None:
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.Antialiasing)
+        size = self.cfg.get("size", 20)
+        r  = size // 2
+        cx, cy = self.width() // 2, self.height() // 2
+        # Drop shadow
+        painter.setBrush(QBrush(QColor(0, 0, 0, 60)))
+        painter.setPen(Qt.NoPen)
+        painter.drawEllipse(cx - r + 2, cy - r + 2, size, size)
+        # Circle
+        painter.setBrush(QBrush(QColor(self.cfg.get("_color", "#00e676"))))
+        painter.drawEllipse(cx - r, cy - r, size, size)
+        self._paint_selection_border(painter)
+
+
+class ButtonOverlay(OverlayItem):
+    """Rectangle representing a clickable button."""
+
+    def __init__(self, cfg: dict, parent: QWidget):
+        super().__init__(cfg, parent)
+        self._refresh_geometry()
+
+    def _sync_pos_to_cfg(self) -> None:
+        self.cfg["x"] = self.x()
+        self.cfg["y"] = self.y()
+
+    def _refresh_geometry(self) -> None:
+        self.resize(self.cfg.get("width", 100), self.cfg.get("height", 40))
+        self.move(self.cfg.get("x", 0), self.cfg.get("y", 0))
+
+    def paintEvent(self, _event) -> None:
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.Antialiasing)
+        painter.setBrush(QBrush(QColor(self.cfg.get("color_off", "#b71c1c"))))
+        painter.setPen(QPen(QColor("#ffffff"), 1))
+        painter.drawRoundedRect(1, 1, self.width() - 2, self.height() - 2, 4, 4)
+        f = QFont()
+        f.setPointSize(self.cfg.get("font_size", 12))
+        f.setBold(bool(self.cfg.get("font_bold", False)))
+        painter.setFont(f)
+        painter.setPen(QColor(self.cfg.get("text_color", "#ffffff")))
+        painter.drawText(self.rect(), Qt.AlignCenter, self.cfg.get("label", "Button"))
+        self._paint_selection_border(painter)
+
+
+class TextLabelOverlay(OverlayItem):
+    """Static text label drawn on the diagram."""
+    _PAD = 8
+
+    def __init__(self, cfg: dict, parent: QWidget):
+        super().__init__(cfg, parent)
+        self._refresh_geometry()
+
+    def _sync_pos_to_cfg(self) -> None:
+        self.cfg["x"] = self.x()
+        self.cfg["y"] = self.y()
+
+    def _refresh_geometry(self) -> None:
+        f = QFont()
+        f.setPointSize(self.cfg.get("font_size", 12))
+        f.setBold(bool(self.cfg.get("bold", False)))
+        fm = QFontMetrics(f)
+        text = self.cfg.get("text", "")
+        w = fm.horizontalAdvance(text) + self._PAD * 2 + 16
+        h = fm.height() + self._PAD * 2 + 8
+        self.resize(max(60, w), max(28, h))
+        self.move(self.cfg.get("x", 0), self.cfg.get("y", 0))
+
+    def paintEvent(self, _event) -> None:
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.TextAntialiasing)
+        if self._selected:
+            painter.fillRect(self.rect(), QColor(0, 0, 0, 70))
+        f = QFont()
+        f.setPointSize(self.cfg.get("font_size", 12))
+        f.setBold(bool(self.cfg.get("bold", False)))
+        painter.setFont(f)
+        painter.setPen(QColor(self.cfg.get("color", "#ffffff")))
+        painter.drawText(self.rect(), Qt.AlignCenter, self.cfg.get("text", ""))
+        self._paint_selection_border(painter)
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Palette
+# ─────────────────────────────────────────────────────────────────────────────
+
+class _PaletteIcon(QWidget):
+    """Miniature preview drawn for each palette item."""
+
+    def __init__(self, item_type: str, parent=None):
+        super().__init__(parent)
+        self._type = item_type
+        self.setFixedSize(48, 48)
+
+    def paintEvent(self, _event) -> None:
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        w, h = self.width(), self.height()
+        if self._type == ITEM_INDICATOR:
+            r = w // 2 - 6
+            p.setBrush(QBrush(QColor("#00e676")))
+            p.setPen(QPen(QColor("#00e676").darker(140), 1))
+            p.drawEllipse(w // 2 - r, h // 2 - r, r * 2, r * 2)
+        elif self._type == ITEM_BUTTON:
+            p.setBrush(QBrush(QColor("#b71c1c")))
+            p.setPen(QPen(QColor("#ef9a9a"), 1))
+            p.drawRoundedRect(4, h // 3, w - 8, h // 3, 4, 4)
+            p.setPen(QColor("#ffffff"))
+            f = QFont()
+            f.setPointSize(8)
+            p.setFont(f)
+            p.drawText(self.rect(), Qt.AlignCenter, "BTN")
+        elif self._type == ITEM_TEXT_LABEL:
+            p.setPen(QColor("#e0e0e0"))
+            f = QFont()
+            f.setPointSize(11)
+            f.setBold(True)
+            p.setFont(f)
+            p.drawText(self.rect(), Qt.AlignCenter, "T")
+
+
+class PaletteItemWidget(QFrame):
+    """Draggable palette item that initiates a Qt drag operation."""
+
+    def __init__(self, item_type: str, label: str, parent=None):
+        super().__init__(parent)
+        self.item_type = item_type
+        self.setFixedSize(84, 84)
+        self.setFrameShape(QFrame.StyledPanel)
+        self.setCursor(Qt.OpenHandCursor)
+        self.setToolTip(f"Drag onto canvas to place a {label}")
+        self.setStyleSheet(
+            "QFrame { background: #1a1a2e; border: 1px solid #444; border-radius: 4px; }"
+            "QFrame:hover { border-color: #00bcd4; background: #212140; }"
+        )
+        lay = QVBoxLayout(self)
+        lay.setSpacing(2)
+        lay.setContentsMargins(4, 6, 4, 4)
+        icon = _PaletteIcon(item_type)
+        lbl  = QLabel(label)
+        lbl.setAlignment(Qt.AlignCenter)
+        lbl.setStyleSheet(
+            "font-size: 10px; color: #ccc; border: none; background: transparent;"
+        )
+        lay.addWidget(icon, 0, Qt.AlignCenter)
+        lay.addWidget(lbl,  0, Qt.AlignCenter)
+
+    def mousePressEvent(self, event) -> None:
+        if event.button() == Qt.LeftButton:
+            self._start = event.pos()
+
+    def mouseMoveEvent(self, event) -> None:
+        if not (event.buttons() & Qt.LeftButton):
+            return
+        drag = QDrag(self)
+        mime = QMimeData()
+        mime.setData(PALETTE_MIME, self.item_type.encode())
+        drag.setMimeData(mime)
+        px = QPixmap(self.size())
+        self.render(px)
+        drag.setPixmap(px)
+        drag.setHotSpot(event.pos())
+        drag.exec_(Qt.CopyAction)
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Editor canvas
+# ─────────────────────────────────────────────────────────────────────────────
+
+class EditorCanvas(QWidget):
+    """
+    Canvas displaying the background image to scale with draggable overlay items.
+    Accepts drops from PaletteItemWidget.
+    """
+    item_selected = pyqtSignal(object)   # OverlayItem or None
+    items_changed = pyqtSignal()
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setAcceptDrops(True)
+        self._bg_pixmap: Optional[QPixmap] = None
+        self._overlays: List[OverlayItem] = []
+        self._selected: Optional[OverlayItem] = None
+        self.setMinimumSize(400, 300)
+
+    # ── image ──────────────────────────────────────────────────────────────
+
+    def load_image(self, path: str) -> bool:
+        px = QPixmap(path)
+        if px.isNull():
+            return False
+        self._bg_pixmap = px
+        self.setFixedSize(px.size())
+        self.update()
+        return True
+
+    def clear_image(self) -> None:
+        self._bg_pixmap = None
+        self.setMinimumSize(400, 300)
+        self.setMaximumSize(16777215, 16777215)
+        self.resize(400, 300)
+        self.update()
+
+    # ── overlays ───────────────────────────────────────────────────────────
+
+    def add_overlay(self, overlay: OverlayItem) -> None:
+        overlay.setParent(self)
+        overlay.selected_signal.connect(self._select)
+        overlay.moved_signal.connect(lambda _: self.items_changed.emit())
+        overlay.show()
+        self._overlays.append(overlay)
+        self.items_changed.emit()
+
+    def remove_overlay(self, overlay: OverlayItem) -> None:
+        if overlay in self._overlays:
+            self._overlays.remove(overlay)
+        if self._selected is overlay:
+            self._selected = None
+            self.item_selected.emit(None)
+        overlay.hide()
+        overlay.deleteLater()
+        self.items_changed.emit()
+
+    def clear_overlays(self) -> None:
+        for ov in list(self._overlays):
+            ov.hide()
+            ov.deleteLater()
+        self._overlays.clear()
+        self._selected = None
+        self.item_selected.emit(None)
+
+    def get_overlays(self) -> List[OverlayItem]:
+        return list(self._overlays)
+
+    def _select(self, overlay: OverlayItem) -> None:
+        if self._selected and self._selected is not overlay:
+            self._selected.set_selected(False)
+        self._selected = overlay
+        overlay.set_selected(True)
+        self.item_selected.emit(overlay)
+
+    def deselect_all(self) -> None:
+        if self._selected:
+            self._selected.set_selected(False)
+            self._selected = None
+        self.item_selected.emit(None)
+
+    # ── drag-and-drop from palette ─────────────────────────────────────────
+
+    def dragEnterEvent(self, event) -> None:
+        if event.mimeData().hasFormat(PALETTE_MIME):
+            event.acceptProposedAction()
+
+    def dragMoveEvent(self, event) -> None:
+        if event.mimeData().hasFormat(PALETTE_MIME):
+            event.acceptProposedAction()
+
+    def dropEvent(self, event) -> None:
+        if not event.mimeData().hasFormat(PALETTE_MIME):
+            return
+        item_type = event.mimeData().data(PALETTE_MIME).decode()
+        self._create_at(item_type, event.pos().x(), event.pos().y())
+        event.acceptProposedAction()
+
+    def _create_at(self, item_type: str, x: int, y: int) -> None:
+        if item_type == ITEM_INDICATOR:
+            cfg = copy.deepcopy(_DEFAULT_INDICATOR)
+            cfg["x"], cfg["y"] = x, y
+            overlay: OverlayItem = IndicatorOverlay(cfg, self)
+        elif item_type == ITEM_BUTTON:
+            cfg = copy.deepcopy(_DEFAULT_BUTTON)
+            cfg["x"] = x - cfg["width"]  // 2
+            cfg["y"] = y - cfg["height"] // 2
+            overlay = ButtonOverlay(cfg, self)
+        elif item_type == ITEM_TEXT_LABEL:
+            cfg = copy.deepcopy(_DEFAULT_TEXT)
+            cfg["x"], cfg["y"] = x, y
+            overlay = TextLabelOverlay(cfg, self)
+        else:
+            return
+        self.add_overlay(overlay)
+        self._select(overlay)
+
+    # ── click on empty canvas → deselect ──────────────────────────────────
+
+    def mousePressEvent(self, event) -> None:
+        self.deselect_all()
+
+    # ── paint ─────────────────────────────────────────────────────────────
+
+    def paintEvent(self, _event) -> None:
+        painter = QPainter(self)
+        if self._bg_pixmap and not self._bg_pixmap.isNull():
+            painter.drawPixmap(self.rect(), self._bg_pixmap)
+        else:
+            painter.fillRect(self.rect(), QColor("#1a1a2e"))
+            painter.setPen(QColor("#555577"))
+            painter.drawText(
+                self.rect(), Qt.AlignCenter,
+                "No background image\nLoad an image via the toolbar above",
+            )
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Properties panel
+# ─────────────────────────────────────────────────────────────────────────────
+
+class PropertiesPanel(QWidget):
+    """Right-side panel showing editable fields for the selected overlay item."""
+    properties_changed = pyqtSignal()
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self._overlay: Optional[OverlayItem] = None
+        self._widgets: Dict[str, QWidget] = {}
+        self._blocking = False
+
+        root = QVBoxLayout(self)
+        root.setContentsMargins(8, 8, 8, 8)
+        root.setSpacing(6)
+
+        hdr = QLabel("Properties")
+        hdr.setStyleSheet("font-weight: bold; font-size: 13px;")
+        root.addWidget(hdr)
+
+        self._form_parent = QWidget()
+        self._form = QFormLayout(self._form_parent)
+        self._form.setContentsMargins(0, 4, 0, 0)
+        self._form.setSpacing(6)
+        root.addWidget(self._form_parent)
+
+        self.delete_btn = QPushButton("Delete Item")
+        self.delete_btn.setStyleSheet(
+            "QPushButton { background: #c62828; color: #fff; border-radius: 4px;"
+            " padding: 4px; }"
+            "QPushButton:hover { background: #ef5350; }"
+        )
+        self.delete_btn.hide()
+        root.addWidget(self.delete_btn)
+        root.addStretch()
+
+        self._show_placeholder()
+
+    # ── public API ─────────────────────────────────────────────────────────
+
+    def set_overlay(self, overlay: Optional[OverlayItem]) -> None:
+        """Rebuild the form for the given overlay (or show placeholder if None)."""
+        self._overlay = overlay
+        self._clear_form()
+        if overlay is None:
+            self._show_placeholder()
+            self.delete_btn.hide()
+            return
+
+        self.delete_btn.show()
+        cfg = overlay.cfg
+        t   = cfg.get("type", "")
+
+        if t == ITEM_INDICATOR:
+            self._row_str("tag",      "Tag:",        cfg.get("tag",    ""))
+            self._row_int("x",        "X:",           cfg.get("x",    0))
+            self._row_int("y",        "Y:",           cfg.get("y",    0))
+            self._row_int("size",     "Size (px):",   cfg.get("size", 20))
+
+        elif t == ITEM_BUTTON:
+            self._row_str("label",      "Label:",       cfg.get("label",     "Button"))
+            self._row_str("write_tag",  "Write Tag:",   cfg.get("write_tag", ""))
+            self._row_str("state_tag",  "State Tag:",   cfg.get("state_tag", ""))
+            self._row_int("x",          "X:",           cfg.get("x",      0))
+            self._row_int("y",          "Y:",           cfg.get("y",      0))
+            self._row_int("width",      "Width:",       cfg.get("width",  100))
+            self._row_int("height",     "Height:",      cfg.get("height",  40))
+            self._row_int("font_size",  "Font Size:",   cfg.get("font_size", 12))
+            self._row_color("color_on",   "Color ON:",    cfg.get("color_on",   "#00e676"))
+            self._row_color("color_off",  "Color OFF:",   cfg.get("color_off",  "#b71c1c"))
+            self._row_color("text_color", "Text Color:",  cfg.get("text_color", "#ffffff"))
+
+        elif t == ITEM_TEXT_LABEL:
+            self._row_str("text",      "Text:",        cfg.get("text",  "Label"))
+            self._row_int("x",         "X:",           cfg.get("x",    0))
+            self._row_int("y",         "Y:",           cfg.get("y",    0))
+            self._row_int("font_size", "Font Size:",   cfg.get("font_size", 12))
+            self._row_color("color",   "Color:",       cfg.get("color", "#ffffff"))
+
+    def sync_from_overlay(self) -> None:
+        """Update numeric/text field values from overlay.cfg (e.g. after drag)."""
+        if not self._overlay:
+            return
+        cfg = self._overlay.cfg
+        self._blocking = True
+        try:
+            for key, widget in self._widgets.items():
+                val = cfg.get(key)
+                if val is None:
+                    continue
+                if isinstance(widget, QSpinBox):
+                    widget.setValue(int(val))
+                elif isinstance(widget, QLineEdit):
+                    widget.setText(str(val))
+        finally:
+            self._blocking = False
+
+    # ── form building helpers ──────────────────────────────────────────────
+
+    def _show_placeholder(self) -> None:
+        lbl = QLabel("Select an item\non the canvas")
+        lbl.setAlignment(Qt.AlignCenter)
+        lbl.setStyleSheet("color: #777;")
+        self._form.addRow(lbl)
+
+    def _clear_form(self) -> None:
+        count = self._form.rowCount()
+        for _ in range(count):
+            self._form.removeRow(0)
+        self._widgets.clear()
+
+    def _row_str(self, key: str, label: str, value: str) -> None:
+        w = QLineEdit(str(value))
+        w.textChanged.connect(lambda v, k=key: self._on_str(k, v))
+        self._form.addRow(label, w)
+        self._widgets[key] = w
+
+    def _row_int(self, key: str, label: str, value: int) -> None:
+        w = QSpinBox()
+        w.setRange(-9999, 9999)
+        w.setValue(int(value))
+        w.valueChanged.connect(lambda v, k=key: self._on_int(k, v))
+        self._form.addRow(label, w)
+        self._widgets[key] = w
+
+    def _row_color(self, key: str, label: str, value: str) -> None:
+        btn = QPushButton(value)
+        btn.setFixedHeight(24)
+        btn.setStyleSheet(
+            f"QPushButton {{ background: {value}; color: #fff;"
+            f" border: 1px solid #666; border-radius: 3px; font-size: 10px; }}"
+        )
+        btn.clicked.connect(lambda _, k=key, b=btn: self._on_color(k, b))
+        self._form.addRow(label, btn)
+        self._widgets[key] = btn
+
+    # ── change handlers ────────────────────────────────────────────────────
+
+    def _on_str(self, key: str, value: str) -> None:
+        if self._overlay and not self._blocking:
+            self._overlay.cfg[key] = value
+            self._overlay._refresh_geometry()
+            self._overlay.update()
+            self.properties_changed.emit()
+
+    def _on_int(self, key: str, value: int) -> None:
+        if self._overlay and not self._blocking:
+            self._overlay.cfg[key] = value
+            self._overlay._refresh_geometry()
+            self._overlay.update()
+            self.properties_changed.emit()
+
+    def _on_color(self, key: str, btn: QPushButton) -> None:
+        if not self._overlay:
+            return
+        current = self._overlay.cfg.get(key, "#ffffff")
+        color = QColorDialog.getColor(QColor(current), self, f"Choose {key}")
+        if color.isValid():
+            h = color.name()
+            btn.setText(h)
+            btn.setStyleSheet(
+                f"QPushButton {{ background: {h}; color: #fff;"
+                f" border: 1px solid #666; border-radius: 3px; font-size: 10px; }}"
+            )
+            self._overlay.cfg[key] = h
+            self._overlay.update()
+            self.properties_changed.emit()
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Main editor dialog
+# ─────────────────────────────────────────────────────────────────────────────
+
+class DiagramEditorDialog(QDialog):
+    """
+    Modal visual editor for the HMI diagram layout.
+
+    Opens from MainWindow via the "Edit Diagram" button.
+    Saves directly to config.json; restart the HMI to apply changes.
+    """
+
+    def __init__(self, config_path: str, project_root: str, parent=None):
+        super().__init__(parent)
+        self._config_path  = config_path
+        self._project_root = project_root
+        self._image_path   = ""
+
+        self.setWindowTitle("Diagram Editor")
+        self.resize(1200, 800)
+        self.setMinimumSize(900, 600)
+
+        self._build_ui()
+        self._load()
+
+    # ── UI construction ────────────────────────────────────────────────────
+
+    def _build_ui(self) -> None:
+        root = QVBoxLayout(self)
+        root.setContentsMargins(0, 0, 0, 0)
+        root.setSpacing(0)
+        root.addWidget(self._make_toolbar())
+
+        splitter = QSplitter(Qt.Horizontal)
+
+        splitter.addWidget(self._make_palette())
+
+        # Canvas in scroll area (signals connected after _props is created)
+        self._canvas = EditorCanvas()
+        scroll = QScrollArea()
+        scroll.setWidget(self._canvas)
+        scroll.setWidgetResizable(False)
+        scroll.setAlignment(Qt.AlignCenter)
+        scroll.setStyleSheet("QScrollArea { background: #111; }")
+        splitter.addWidget(scroll)
+
+        # Properties
+        self._props = PropertiesPanel()
+        self._props.properties_changed.connect(self._mark_dirty)
+        self._props.delete_btn.clicked.connect(self._delete_selected)
+        self._props.setMinimumWidth(200)
+        self._props.setMaximumWidth(280)
+        splitter.addWidget(self._props)
+
+        # Wire canvas signals now that both _canvas and _props exist
+        self._canvas.item_selected.connect(self._on_item_selected)
+        self._canvas.items_changed.connect(self._mark_dirty)
+        self._canvas.items_changed.connect(self._sync_props)
+
+        splitter.setStretchFactor(0, 0)
+        splitter.setStretchFactor(1, 1)
+        splitter.setStretchFactor(2, 0)
+        splitter.setSizes([100, 860, 240])
+
+        root.addWidget(splitter, 1)
+
+    def _make_toolbar(self) -> QWidget:
+        bar = QWidget()
+        bar.setFixedHeight(50)
+        bar.setStyleSheet("background: #0d0d1a; border-bottom: 1px solid #333;")
+        lay = QHBoxLayout(bar)
+        lay.setContentsMargins(10, 6, 10, 6)
+        lay.setSpacing(8)
+
+        def btn(text, cb, tip=""):
+            b = QPushButton(text)
+            b.setToolTip(tip)
+            b.clicked.connect(cb)
+            return b
+
+        lay.addWidget(btn("Load Image…", self._load_image,
+                          "Load a PNG/JPG as the background diagram image"))
+        lay.addWidget(btn("Clear Image",  self._clear_image,
+                          "Remove the background image"))
+        lay.addWidget(btn("Clear All",    self._clear_all,
+                          "Remove all indicators, buttons, and text labels"))
+        lay.addStretch()
+
+        self._dirty_lbl = QLabel("")
+        self._dirty_lbl.setStyleSheet("color: #ffb300; font-size: 11px;")
+        lay.addWidget(self._dirty_lbl)
+
+        lay.addSpacing(16)
+        self._enable_btn = QPushButton("Diagram: OFF")
+        self._enable_btn.setCheckable(True)
+        self._enable_btn.setToolTip("Toggle diagram enabled flag in config.json")
+        self._enable_btn.toggled.connect(self._on_enable_toggled)
+        lay.addWidget(self._enable_btn)
+
+        save_btn = btn("Save to config.json", self._save,
+                       "Write layout to config.json (restart HMI to apply)")
+        save_btn.setStyleSheet(
+            "QPushButton { background: #00695c; color: #fff;"
+            " border-radius: 4px; padding: 4px 12px; }"
+            "QPushButton:hover { background: #00897b; }"
+        )
+        lay.addWidget(save_btn)
+        return bar
+
+    def _make_palette(self) -> QWidget:
+        w = QWidget()
+        w.setFixedWidth(100)
+        w.setStyleSheet("background: #0d0d1a; border-right: 1px solid #333;")
+        lay = QVBoxLayout(w)
+        lay.setContentsMargins(8, 12, 8, 8)
+        lay.setSpacing(10)
+        lay.setAlignment(Qt.AlignTop)
+
+        title = QLabel("Palette")
+        title.setAlignment(Qt.AlignCenter)
+        title.setStyleSheet("color: #aaa; font-size: 11px; font-weight: bold;")
+        lay.addWidget(title)
+
+        for itype, label in [
+            (ITEM_INDICATOR,  "Indicator"),
+            (ITEM_BUTTON,     "Button"),
+            (ITEM_TEXT_LABEL, "Text"),
+        ]:
+            lay.addWidget(PaletteItemWidget(itype, label))
+        lay.addStretch()
+        return w
+
+    # ── config I/O ─────────────────────────────────────────────────────────
+
+    def _load(self) -> None:
+        try:
+            with open(self._config_path, "r", encoding="utf-8") as f:
+                cfg = json.load(f)
+        except Exception as exc:
+            QMessageBox.warning(self, "Load Error",
+                                f"Could not load config.json:\n{exc}")
+            return
+
+        diagram = cfg.get("hmi", {}).get("diagram", {})
+        enabled = diagram.get("enabled", False)
+        self._enable_btn.setChecked(enabled)
+        self._enable_btn.setText("Diagram: ON" if enabled else "Diagram: OFF")
+
+        rel = diagram.get("image", "")
+        if rel:
+            full = os.path.join(self._project_root, rel)
+            if os.path.isfile(full):
+                self._image_path = rel
+                self._canvas.load_image(full)
+
+        self._canvas.clear_overlays()
+
+        for ind in diagram.get("indicators", []):
+            c = copy.deepcopy(ind)
+            c["type"]   = ITEM_INDICATOR
+            c["_color"] = "#00e676"
+            self._canvas.add_overlay(IndicatorOverlay(c, self._canvas))
+
+        for b in diagram.get("buttons", []):
+            c = copy.deepcopy(b)
+            c["type"] = ITEM_BUTTON
+            self._canvas.add_overlay(ButtonOverlay(c, self._canvas))
+
+        for t in diagram.get("text_labels", []):
+            c = copy.deepcopy(t)
+            c["type"] = ITEM_TEXT_LABEL
+            self._canvas.add_overlay(TextLabelOverlay(c, self._canvas))
+
+        self._dirty_lbl.setText("")
+
+    def _save(self) -> None:
+        try:
+            with open(self._config_path, "r", encoding="utf-8") as f:
+                on_disk = json.load(f)
+        except Exception as exc:
+            QMessageBox.critical(self, "Save Error",
+                                 f"Could not read config.json:\n{exc}")
+            return
+
+        on_disk.setdefault("hmi", {}).setdefault("diagram", {})
+        d = on_disk["hmi"]["diagram"]
+        d["enabled"] = self._enable_btn.isChecked()
+        if self._image_path:
+            d["image"] = self._image_path
+
+        indicators, buttons, text_labels = [], [], []
+        for ov in self._canvas.get_overlays():
+            # Strip editor-only "_" keys and the "type" sentinel before saving
+            c = {k: v for k, v in ov.cfg.items()
+                 if not k.startswith("_") and k != "type"}
+            t = ov.cfg.get("type", "")
+            if t == ITEM_INDICATOR:
+                indicators.append(c)
+            elif t == ITEM_BUTTON:
+                buttons.append(c)
+            elif t == ITEM_TEXT_LABEL:
+                text_labels.append(c)
+
+        d["indicators"]  = indicators
+        d["buttons"]     = buttons
+        d["text_labels"] = text_labels
+
+        try:
+            with open(self._config_path, "w", encoding="utf-8") as f:
+                json.dump(on_disk, f, indent=2)
+            self._dirty_lbl.setText("")
+            QMessageBox.information(
+                self, "Saved",
+                "config.json updated.\nRestart the HMI to apply diagram changes.",
+            )
+        except Exception as exc:
+            QMessageBox.critical(self, "Save Error",
+                                 f"Could not write config.json:\n{exc}")
+
+    # ── toolbar actions ────────────────────────────────────────────────────
+
+    def _load_image(self) -> None:
+        path, _ = QFileDialog.getOpenFileName(
+            self, "Select Background Image", self._project_root,
+            "Images (*.png *.jpg *.jpeg *.bmp)",
+        )
+        if not path:
+            return
+        if self._canvas.load_image(path):
+            try:
+                rel = os.path.relpath(path, self._project_root).replace("\\", "/")
+            except ValueError:
+                rel = path
+            self._image_path = rel
+            self._mark_dirty()
+        else:
+            QMessageBox.warning(self, "Error", "Could not load the selected image.")
+
+    def _clear_image(self) -> None:
+        self._canvas.clear_image()
+        self._image_path = ""
+        self._mark_dirty()
+
+    def _clear_all(self) -> None:
+        if (QMessageBox.question(
+                self, "Clear All",
+                "Remove all indicators, buttons, and text labels?",
+                QMessageBox.Yes | QMessageBox.No) == QMessageBox.Yes):
+            self._canvas.clear_overlays()
+            self._props.set_overlay(None)
+
+    def _on_enable_toggled(self, on: bool) -> None:
+        self._enable_btn.setText("Diagram: ON" if on else "Diagram: OFF")
+        self._mark_dirty()
+
+    # ── item selection / deletion ──────────────────────────────────────────
+
+    def _on_item_selected(self, overlay: Optional[OverlayItem]) -> None:
+        self._props.set_overlay(overlay)
+
+    def _sync_props(self) -> None:
+        self._props.sync_from_overlay()
+
+    def _delete_selected(self) -> None:
+        ov = self._props._overlay
+        if ov:
+            self._canvas.remove_overlay(ov)
+            self._props.set_overlay(None)
+
+    def _mark_dirty(self) -> None:
+        self._dirty_lbl.setText("Unsaved changes")
+
+    # ── keyboard shortcuts ─────────────────────────────────────────────────
+
+    def keyPressEvent(self, event) -> None:
+        if event.key() in (Qt.Key_Delete, Qt.Key_Backspace):
+            self._delete_selected()
+        elif event.key() == Qt.Key_Escape:
+            self._canvas.deselect_all()
+        else:
+            super().keyPressEvent(event)

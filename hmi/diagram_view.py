@@ -30,8 +30,8 @@ import logging
 import os
 from typing import Any, Callable, Dict, List, Optional
 
-from PyQt5.QtCore import Qt
-from PyQt5.QtGui import QBrush, QColor, QPainter, QPixmap
+from PyQt5.QtCore import Qt, QRect
+from PyQt5.QtGui import QBrush, QColor, QFont, QFontMetrics, QPainter, QPixmap
 from PyQt5.QtWidgets import QPushButton, QWidget
 
 logger = logging.getLogger("hmi.diagram_view")
@@ -54,6 +54,7 @@ class DiagramView(QWidget):
 
         self._indicators: List[dict] = diagram_cfg.get("indicators", [])
         self._button_configs: List[dict] = diagram_cfg.get("buttons", [])
+        self._text_labels: List[dict] = diagram_cfg.get("text_labels", [])
 
         # tag name → current bool state
         self._tag_states: Dict[str, bool] = {}
@@ -167,6 +168,22 @@ class DiagramView(QWidget):
             x = ind.get("x", 0)
             y = ind.get("y", 0)
             painter.drawEllipse(x - r, y - r, size, size)
+
+        for txt in self._text_labels:
+            text = txt.get("text", "")
+            if not text:
+                continue
+            f = QFont()
+            f.setPointSize(txt.get("font_size", 12))
+            f.setBold(bool(txt.get("bold", False)))
+            painter.setFont(f)
+            painter.setPen(QColor(txt.get("color", "#ffffff")))
+            fm = painter.fontMetrics()
+            x = txt.get("x", 0)
+            y = txt.get("y", 0)
+            w = fm.horizontalAdvance(text) + 10
+            h = fm.height() + 4
+            painter.drawText(QRect(x, y, w, h), Qt.AlignLeft | Qt.AlignVCenter, text)
 
     # ------------------------------------------------------------------
     # Button click handler
