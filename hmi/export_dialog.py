@@ -39,6 +39,7 @@ from PyQt5.QtWidgets import (
     QDateTimeEdit,
     QDialog,
     QDialogButtonBox,
+    QFileDialog,
     QFormLayout,
     QGroupBox,
     QHBoxLayout,
@@ -129,9 +130,10 @@ class ExportDialog(QDialog):
         self._photo_manager = photo_manager
         self._drives: List[DriveInfo] = []
         self._worker: Optional[_CopyWorker] = None
+        self._browse_path: str = ""   # set when user browses manually
 
         self.setWindowTitle("Export Files to USB")
-        self.setMinimumWidth(620)
+        self.setMinimumWidth(640)
         self.setModal(True)
 
         self._build_ui()
@@ -206,14 +208,16 @@ class ExportDialog(QDialog):
         root.addWidget(self._preview_label)
 
         # ---- Destination group ----
-        dest_group = QGroupBox("Destination (USB Drive)")
+        dest_group = QGroupBox("Destination")
         dest_form  = QFormLayout(dest_group)
         dest_form.setSpacing(8)
 
+        # Row 1: USB drive dropdown + Refresh
         drive_row = QHBoxLayout()
         self._drive_combo = QComboBox()
         self._drive_combo.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
-        self._drive_combo.setMinimumWidth(280)
+        self._drive_combo.setMinimumWidth(240)
+        self._drive_combo.currentIndexChanged.connect(self._on_drive_selected)
 
         refresh_btn = QPushButton("Refresh")
         refresh_btn.setFixedWidth(72)
@@ -222,6 +226,30 @@ class ExportDialog(QDialog):
         drive_row.addWidget(self._drive_combo, 1)
         drive_row.addWidget(refresh_btn)
         dest_form.addRow("USB drive:", drive_row)
+
+        # Row 2: Browse fallback — opens a folder picker, overrides the dropdown
+        browse_row = QHBoxLayout()
+        self._browse_label = QLabel("Not set — using USB drive above")
+        self._browse_label.setObjectName("tag_label")
+        self._browse_label.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+
+        browse_btn = QPushButton("Browse…")
+        browse_btn.setFixedWidth(80)
+        browse_btn.setToolTip(
+            "Choose any folder as the export destination.\n"
+            "Use this if your drive is not detected automatically."
+        )
+        browse_btn.clicked.connect(self._browse_destination)
+
+        clear_btn = QPushButton("Clear")
+        clear_btn.setFixedWidth(55)
+        clear_btn.setToolTip("Remove the custom path and use the USB drive dropdown instead.")
+        clear_btn.clicked.connect(self._clear_browse)
+
+        browse_row.addWidget(self._browse_label, 1)
+        browse_row.addWidget(browse_btn)
+        browse_row.addWidget(clear_btn)
+        dest_form.addRow("Or browse to:", browse_row)
 
         self._subfolder_edit = QLineEdit()
         self._subfolder_edit.setPlaceholderText(
@@ -259,7 +287,7 @@ class ExportDialog(QDialog):
         root.addLayout(btn_row)
 
     # ──────────────────────────────────────────────────────────────────
-    # Drive detection
+    # Drive detection + browse destination
     # ──────────────────────────────────────────────────────────────────
 
     def _refresh_drives(self) -> None:
@@ -268,17 +296,53 @@ class ExportDialog(QDialog):
 
         if not self._drives:
             self._drive_combo.addItem("No removable drives detected")
-            self._export_btn.setEnabled(False)
-            return
+        else:
+            for d in self._drives:
+                self._drive_combo.addItem(d.display_name)
+            if len(self._drives) == 1:
+                self._drive_combo.setCurrentIndex(0)
 
-        for d in self._drives:
-            self._drive_combo.addItem(d.display_name)
+        self._update_export_btn()
 
-        # Auto-select if exactly one drive
-        if len(self._drives) == 1:
-            self._drive_combo.setCurrentIndex(0)
+    def _on_drive_selected(self, _idx: int) -> None:
+        """Selecting from the dropdown clears any manually browsed path."""
+        if self._browse_path:
+            self._browse_path = ""
+            self._browse_label.setText("Not set — using USB drive above")
+        self._update_export_btn()
 
-        self._export_btn.setEnabled(True)
+    def _browse_destination(self) -> None:
+        """Open a folder picker so the user can point to any drive/folder."""
+        start = self._browse_path or "C:\\"
+        chosen = QFileDialog.getExistingDirectory(
+            self,
+            "Select Export Destination Folder",
+            start,
+            QFileDialog.ShowDirsOnly | QFileDialog.DontResolveSymlinks,
+        )
+        if chosen:
+            self._browse_path = chosen
+            self._browse_label.setText(chosen)
+            self._update_export_btn()
+
+    def _clear_browse(self) -> None:
+        self._browse_path = ""
+        self._browse_label.setText("Not set — using USB drive above")
+        self._update_export_btn()
+
+    def _update_export_btn(self) -> None:
+        """Enable Export only when a valid destination is available."""
+        has_dest = bool(self._browse_path) or bool(self._drives)
+        self._export_btn.setEnabled(has_dest)
+
+    def _get_destination_root(self) -> Optional[str]:
+        """Return the root destination path: browse path takes priority."""
+        if self._browse_path:
+            return self._browse_path
+        idx = self._drive_combo.currentIndex()
+        if 0 <= idx < len(self._drives):
+            return self._drives[idx].letter
+        return None
 
     def _selected_drive(self) -> Optional[DriveInfo]:
         idx = self._drive_combo.currentIndex()
@@ -364,9 +428,15 @@ class ExportDialog(QDialog):
     # ──────────────────────────────────────────────────────────────────
 
     def _start_export(self) -> None:
-        drive = self._selected_drive()
-        if drive is None:
-            QMessageBox.warning(self, "No Drive", "Please select a USB drive.")
+        dest_root = self._get_destination_root()
+        if dest_root is None:
+            QMessageBox.warning(
+                self, "No Destination",
+                "No destination selected.\n\n"
+                "Either:\n"
+                "  • Insert a USB drive and click Refresh, or\n"
+                "  • Click 'Browse…' to choose a folder manually.",
+            )
             return
 
         files = self._collect_matching_files()
@@ -380,13 +450,18 @@ class ExportDialog(QDialog):
         if not subfolder:
             subfolder = f"HMI_Export_{datetime.now().strftime('%Y%m%d_%H%M%S')}"
             self._subfolder_edit.setText(subfolder)
-        dest_dir = os.path.join(drive.letter, subfolder)
+        dest_dir = os.path.join(dest_root, subfolder)
 
-        # Confirm
+        # Build confirm message — include free-space info for USB drives
+        drive = self._selected_drive()
+        space_line = ""
+        if not self._browse_path and drive:
+            space_line = f"Drive free space: {drive.free_gb:.2f} GB\n\n"
+
         msg = (
             f"Export {len(files)} file(s) to:\n"
             f"  {dest_dir}\n\n"
-            f"Drive free space: {drive.free_gb:.2f} GB\n\n"
+            f"{space_line}"
             "Continue?"
         )
         if QMessageBox.question(self, "Confirm Export", msg) != QMessageBox.Yes:
@@ -419,9 +494,8 @@ class ExportDialog(QDialog):
         self._status_label.setText(
             f"Done.  Copied: {copied}   Skipped (already exist): {skipped}   Failed: {failed}"
         )
-        drive = self._selected_drive()
-        dest  = os.path.join(drive.letter if drive else "?",
-                             self._subfolder_edit.text().strip())
+        dest_root = self._get_destination_root() or "?"
+        dest      = os.path.join(dest_root, self._subfolder_edit.text().strip())
         QMessageBox.information(
             self,
             "Export Complete",
@@ -455,6 +529,12 @@ class ExportDialog(QDialog):
         ):
             w.setEnabled(enabled)
         self._cancel_btn.setText("Cancel" if enabled else "Abort")
+        # Keep browse buttons enabled during export so user can't accidentally
+        # change destination mid-copy, but disable them too for consistency.
+        for btn_name in ("_browse_label",):
+            w = getattr(self, btn_name, None)
+            if w:
+                w.setEnabled(enabled)
 
     # ──────────────────────────────────────────────────────────────────
     # Close guard
