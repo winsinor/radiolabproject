@@ -32,7 +32,7 @@ pip install --upgrade pip setuptools wheel
 pip install pylogix==0.9.2
 pip install pyftpdlib==1.5.9
 pip install PyQt5==5.15.10
-pip install Pillow==11.1.0 --only-binary=:all:
+pip install Pillow==12.2.0 --only-binary=:all:
 if errorlevel 1 (
     echo ERROR: Failed to install dependencies.
     pause
