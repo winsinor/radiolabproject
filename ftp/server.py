@@ -62,7 +62,22 @@ class FTPServer:
         # Disable banner to avoid leaking server info
         _Handler.banner = "FTP server ready."
 
-        self._server = _FTPServer(("0.0.0.0", self.port), _Handler)
+        try:
+            self._server = _FTPServer(("0.0.0.0", self.port), _Handler)
+        except OSError as exc:
+            # WinError 10048 / EADDRINUSE: another process already holds this port.
+            logger.error(
+                "FTP server failed to bind on port %d: %s\n"
+                "  Most likely cause: a previous HMI instance is still running.\n"
+                "  Fix: the start_hmi.bat launcher automatically kills the old\n"
+                "  process before restarting, so use that instead of running\n"
+                "  main.py directly.  Or run:  netstat -ano | findstr \":21\"  to\n"
+                "  find the PID holding the port and end it manually.",
+                self.port,
+                exc,
+            )
+            raise
+
         self._server.max_cons = self.max_connections
         self._server.max_cons_per_ip = 5
 

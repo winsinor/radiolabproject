@@ -144,7 +144,14 @@ def main() -> None:
         max_connections=ftp_cfg.get("max_connections", 10),
         on_file_received=None,  # wired after window exists
     )
-    ftp_server.start()
+    try:
+        ftp_server.start()
+    except OSError:
+        # Port already in use — logged in detail by FTPServer.start().
+        # The HMI can still run for PLC monitoring; cameras just won't upload
+        # until the port conflict is resolved and the HMI is restarted.
+        logger.warning("FTP server could not start — HMI continuing without FTP.")
+        ftp_server = None
 
     # ------------------------------------------------------------------
     # 2. Qt application
@@ -188,7 +195,8 @@ def main() -> None:
     )
 
     # Wire FTP callback now that the window exists (avoids race condition)
-    ftp_server.on_file_received = window.notify_new_photo
+    if ftp_server is not None:
+        ftp_server.on_file_received = window.notify_new_photo
 
     # ------------------------------------------------------------------
     # 5. PLC poller
@@ -223,7 +231,8 @@ def main() -> None:
     logger.info("Shutting down…")
     poller.stop()
     poller.wait(3000)
-    ftp_server.stop()
+    if ftp_server is not None:
+        ftp_server.stop()
     plc_client.close()
     logger.info("=== Machine HMI stopped ===")
     sys.exit(exit_code)
