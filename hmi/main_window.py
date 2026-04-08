@@ -190,7 +190,8 @@ class MainWindow(QMainWindow):
             self._popup.setStyleSheet(self.styleSheet())
         self._popup.show()
         self._popup.raise_()
-        self._popup.activateWindow()
+        # Do NOT call activateWindow() — it hands focus to the popup, which
+        # deactivates the main window and triggers the screen flash.
 
     def _open_export(self) -> None:
         dlg = ExportDialog(

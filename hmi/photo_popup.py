@@ -49,6 +49,17 @@ class PhotoPopup(QDialog):
         self.setMinimumSize(1100, 700)
         self.setModal(False)
 
+        # Qt.Tool: floating utility window that does NOT deactivate the parent.
+        # A plain QDialog uses Qt.Dialog which participates in the parent's
+        # Win32 activation context — every focus transition between the popup
+        # and the main window sends WM_NCACTIVATE to the main window, which
+        # causes it to repaint its non-client area and can trigger a DWM
+        # compositor reset visible as a "screen disconnected" flash.
+        # WA_ShowWithoutActivating: show() never steals focus, so the main
+        # window stays active even when the popup first appears.
+        self.setWindowFlags(Qt.Tool | Qt.WindowTitleHint | Qt.WindowCloseButtonHint)
+        self.setAttribute(Qt.WA_ShowWithoutActivating)
+
         self._build_ui()
         self._setup_watcher()
         self._refresh_list()
