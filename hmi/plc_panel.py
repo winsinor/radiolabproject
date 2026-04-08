@@ -255,31 +255,32 @@ class PLCPanel(QWidget):
         for tag, led in self._bit_led.items():
             val   = tag_values.get(tag)
             state = bool(val) if val is not None else False
+            prev  = self._bit_state.get(tag)
+
+            # Skip all widget updates if the state hasn't changed.
+            # unpolish/polish on every 500ms poll (even with no change) causes
+            # continuous repaint pressure that contributes to visible flicker.
+            if state == prev:
+                continue
+
             self._bit_state[tag] = state
 
             icon_on  = self._bit_icon_on.get(tag)
             icon_off = self._bit_icon_off.get(tag)
 
             if icon_on or icon_off:
-                # Image-icon mode: swap pixmap
                 pm = (icon_on if state else icon_off) or (icon_off if not state else icon_on)
                 if pm:
                     led.setPixmap(pm)
             else:
-                # CSS LED dot mode
-                if state:
-                    led.setObjectName("bit_on")
-                else:
-                    led.setObjectName("bit_off")
+                led.setObjectName("bit_on" if state else "bit_off")
                 led.style().unpolish(led)
                 led.style().polish(led)
 
-            if state:
-                self._bit_val[tag].setText("ON")
-                self._bit_toggle[tag].setObjectName("toggle_btn_on")
-            else:
-                self._bit_val[tag].setText("OFF")
-                self._bit_toggle[tag].setObjectName("toggle_btn_off")
+            self._bit_val[tag].setText("ON" if state else "OFF")
+            self._bit_toggle[tag].setObjectName(
+                "toggle_btn_on" if state else "toggle_btn_off"
+            )
             self._bit_toggle[tag].style().unpolish(self._bit_toggle[tag])
             self._bit_toggle[tag].style().polish(self._bit_toggle[tag])
 

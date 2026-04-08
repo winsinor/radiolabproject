@@ -21,6 +21,14 @@ import os
 import sys
 from typing import Any, List
 
+# Force Qt to use software OpenGL BEFORE QApplication is created.
+# Without this, Qt uses hardware-accelerated ANGLE/Direct3D presentation on
+# Windows, which creates a GPU exclusive rendering context for the main window.
+# When any other window (photo popup, export dialog) receives mouse focus,
+# Windows resets that GPU context — visible as a "monitor disconnected" flash.
+# Software rendering has no perceptible speed impact for a 2D industrial HMI.
+os.environ.setdefault("QT_OPENGL", "software")
+
 from PyQt5.QtWidgets import QApplication
 
 from ftp.photo_manager import PhotoManager
