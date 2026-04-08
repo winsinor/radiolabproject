@@ -18,27 +18,67 @@ if errorlevel 1 (
 )
 echo [OK] Python found.
 
-:: ---- Optional: create virtual environment ----
+:: ---- Create virtual environment ----
 if not exist ".venv" (
     echo Creating virtual environment...
     python -m venv .venv
+    if errorlevel 1 (
+        echo ERROR: Failed to create virtual environment.
+        pause
+        exit /b 1
+    )
 )
-call .venv\Scripts\activate.bat
-echo [OK] Virtual environment activated.
+echo [OK] Virtual environment ready.
 
-:: ---- Install Python dependencies ----
-echo Installing Python dependencies...
-pip install --upgrade pip setuptools wheel
-pip install pylogix==0.9.2
-pip install pyftpdlib==1.5.9
-pip install PyQt5==5.15.10
-pip install Pillow==12.2.0 --only-binary=:all:
+:: ---- Use venv pip and python directly (avoids activation issues) ----
+set VENV_PIP=%~dp0.venv\Scripts\pip.exe
+set VENV_PYTHON=%~dp0.venv\Scripts\python.exe
+
+:: ---- Upgrade pip, setuptools, wheel first ----
+echo.
+echo Upgrading pip, setuptools, wheel...
+"%VENV_PYTHON%" -m pip install --upgrade pip setuptools wheel
 if errorlevel 1 (
-    echo ERROR: Failed to install dependencies.
+    echo ERROR: Failed to upgrade pip.
     pause
     exit /b 1
 )
-echo [OK] Dependencies installed.
+echo [OK] pip upgraded.
+
+:: ---- Install packages one at a time for clear error messages ----
+echo.
+echo Installing pylogix...
+"%VENV_PIP%" install pylogix==0.9.2
+if errorlevel 1 ( echo ERROR: Failed to install pylogix. & pause & exit /b 1 )
+echo [OK] pylogix installed.
+
+echo.
+echo Installing pyftpdlib...
+"%VENV_PIP%" install pyftpdlib==1.5.9
+if errorlevel 1 ( echo ERROR: Failed to install pyftpdlib. & pause & exit /b 1 )
+echo [OK] pyftpdlib installed.
+
+echo.
+echo Installing PyQt5...
+"%VENV_PIP%" install PyQt5==5.15.10
+if errorlevel 1 ( echo ERROR: Failed to install PyQt5. & pause & exit /b 1 )
+echo [OK] PyQt5 installed.
+
+echo.
+echo Installing Pillow...
+"%VENV_PIP%" install Pillow==12.2.0 --only-binary=:all:
+if errorlevel 1 ( echo ERROR: Failed to install Pillow. & pause & exit /b 1 )
+echo [OK] Pillow installed.
+
+:: ---- Verify all packages importable ----
+echo.
+echo Verifying installation...
+"%VENV_PYTHON%" -c "import pylogix, ftplib, PyQt5, PIL; print('[OK] All packages verified.')"
+if errorlevel 1 (
+    echo ERROR: Package verification failed. Check errors above.
+    pause
+    exit /b 1
+)
 
 :: ---- Create FTP root directory ----
 echo.
