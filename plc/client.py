@@ -27,7 +27,8 @@ class PLCClient:
     # ------------------------------------------------------------------
 
     def _open(self) -> bool:
-        """Open a pylogix PLC connection. Returns True on success."""
+        """Prepare a pylogix PLC object. Does NOT set connected=True because
+        pylogix opens the TCP socket lazily on the first Read/Write call, not here."""
         if PLC is None:
             logger.error("pylogix is not installed — PLC communication unavailable")
             return False
@@ -36,13 +37,12 @@ class PLCClient:
             plc.IPAddress = self.ip_address
             plc.ProcessorSlot = self.slot
             self._plc = plc
-            self.connected = True
-            logger.info("PLC connection opened to %s slot %d", self.ip_address, self.slot)
+            # connected stays False until a Read actually succeeds
+            logger.info("PLC object prepared for %s slot %d", self.ip_address, self.slot)
             return True
         except Exception as exc:
-            logger.error("Failed to open PLC connection: %s", exc)
+            logger.error("Failed to prepare PLC object: %s", exc)
             self._plc = None
-            self.connected = False
             return False
 
     def _close(self) -> None:
@@ -76,24 +76,38 @@ class PLCClient:
             return {t: None for t in tag_names}
 
         results: Dict[str, Any] = {}
+        any_success = False
         try:
             if len(tag_names) == 1:
                 ret = self._plc.Read(tag_names[0])
-                results[tag_names[0]] = ret.Value if ret.Status == "Success" else None
-                if ret.Status != "Success":
+                if ret.Status == "Success":
+                    results[tag_names[0]] = ret.Value
+                    any_success = True
+                else:
+                    results[tag_names[0]] = None
                     logger.debug("Read %s: %s", tag_names[0], ret.Status)
             else:
                 ret_list = self._plc.Read(tag_names)
                 if not isinstance(ret_list, list):
                     ret_list = [ret_list]
                 for tag, ret in zip(tag_names, ret_list):
-                    results[tag] = ret.Value if ret.Status == "Success" else None
-                    if ret.Status != "Success":
+                    if ret.Status == "Success":
+                        results[tag] = ret.Value
+                        any_success = True
+                    else:
+                        results[tag] = None
                         logger.debug("Read %s: %s", tag, ret.Status)
         except Exception as exc:
             logger.warning("Read failed, marking disconnected: %s", exc)
             self._close()
             return {t: None for t in tag_names}
+
+        # Only mark connected if at least one tag actually came back successfully.
+        # This prevents showing "Connected" when the socket opened but the PLC
+        # rejected all reads (wrong IP, firewall, PLC not in Run mode, etc.).
+        self.connected = any_success
+        if not any_success:
+            logger.debug("No tags read successfully — marking disconnected")
 
         return results
 
