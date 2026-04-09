@@ -133,6 +133,12 @@ def main() -> None:
             if t and t not in dint_names:
                 dint_names.append(t)
 
+        # Multistate indicator tags are DINT reads
+        for ms in diagram_cfg.get("multistate_indicators", []):
+            t = ms.get("tag", "")
+            if t and t not in dint_names:
+                dint_names.append(t)
+
     # ------------------------------------------------------------------
     # 1. FTP server
     # ------------------------------------------------------------------

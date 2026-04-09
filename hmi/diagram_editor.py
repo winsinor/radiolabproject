@@ -50,6 +50,7 @@ ITEM_INDICATOR  = "indicator"
 ITEM_BUTTON     = "button"
 ITEM_TEXT_LABEL = "text_label"
 ITEM_NUMERIC    = "numeric_display"
+ITEM_MULTISTATE = "multistate_indicator"
 PALETTE_MIME    = "application/x-diagram-palette"
 
 # Editor-only "_" prefixed keys are stripped when writing to config.json
@@ -90,6 +91,18 @@ _DEFAULT_NUMERIC: dict = {
     "label": "",
     "color": "#00bcd4",
     "bg_color": "#0a0a1a",
+}
+_DEFAULT_MULTISTATE: dict = {
+    "type": ITEM_MULTISTATE,
+    "tag": "",
+    "x": 100, "y": 100,
+    "size": 30,
+    "states": [
+        {"value": 0, "color": "#b71c1c"},
+        {"value": 1, "color": "#00e676"},
+        {"value": 2, "color": "#ffb300"},
+    ],
+    "default_color": "#444444",
 }
 
 
@@ -350,6 +363,71 @@ class NumericDisplayOverlay(OverlayItem):
         self._paint_selection_border(painter)
 
 
+class MultiStateOverlay(OverlayItem):
+    """
+    Circle indicator driven by a DINT tag.
+    Each state maps an integer value to a display color (FactoryTalk-style).
+    Rendered as a pie chart of all defined state colors in the editor.
+    """
+    _PAD = 16
+
+    def __init__(self, cfg: dict, parent: QWidget):
+        super().__init__(cfg, parent)
+        self._refresh_geometry()
+
+    def _sync_pos_to_cfg(self) -> None:
+        scale = self._get_scale()
+        d = self.width()
+        self.cfg["x"] = round((self.x() + d // 2) / scale)
+        self.cfg["y"] = round((self.y() + d // 2) / scale)
+
+    def _refresh_geometry(self) -> None:
+        scale = self._get_scale()
+        size = self.cfg.get("size", 20)
+        d = round((size + self._PAD * 2) * scale)
+        self.resize(d, d)
+        self.move(
+            round(self.cfg.get("x", 0) * scale) - d // 2,
+            round(self.cfg.get("y", 0) * scale) - d // 2,
+        )
+
+    def paintEvent(self, _event) -> None:
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.Antialiasing)
+        scale = self._get_scale()
+        size = round(self.cfg.get("size", 20) * scale)
+        r = size // 2
+        cx, cy = self.width() // 2, self.height() // 2
+        states = self.cfg.get("states", [])
+
+        # Drop shadow
+        painter.setBrush(QBrush(QColor(0, 0, 0, 60)))
+        painter.setPen(Qt.NoPen)
+        painter.drawEllipse(cx - r + 2, cy - r + 2, size, size)
+
+        if not states:
+            painter.setBrush(QBrush(QColor(self.cfg.get("default_color", "#444444"))))
+            painter.drawEllipse(cx - r, cy - r, size, size)
+        elif len(states) == 1:
+            painter.setBrush(QBrush(QColor(states[0].get("color", "#444444"))))
+            painter.drawEllipse(cx - r, cy - r, size, size)
+        else:
+            # Pie-chart segments — one per state — so the editor is self-documenting
+            n = len(states)
+            span = round(5760 / n)   # Qt angle units: 1/16 degree; 5760 = 360°
+            pie_rect = QRect(cx - r, cy - r, size, size)
+            for i, state in enumerate(states):
+                painter.setBrush(QBrush(QColor(state.get("color", "#444444"))))
+                painter.drawPie(pie_rect, i * span, span)
+
+        # Thin white outline to distinguish from the solid-color indicator
+        painter.setBrush(Qt.NoBrush)
+        painter.setPen(QPen(QColor(255, 255, 255, 130), max(1, round(scale * 1.5))))
+        painter.drawEllipse(cx - r, cy - r, size, size)
+
+        self._paint_selection_border(painter)
+
+
 # ─────────────────────────────────────────────────────────────────────────────
 # Palette
 # ─────────────────────────────────────────────────────────────────────────────
@@ -397,6 +475,18 @@ class _PaletteIcon(QWidget):
             f.setBold(True)
             p.setFont(f)
             p.drawText(QRect(4, h // 4, w - 8, h // 2), Qt.AlignCenter, "123")
+        elif self._type == ITEM_MULTISTATE:
+            r = w // 2 - 6
+            colors = ["#b71c1c", "#00e676", "#ffb300"]
+            span = 5760 // 3
+            pie_rect = QRect(w // 2 - r, h // 2 - r, r * 2, r * 2)
+            p.setPen(Qt.NoPen)
+            for i, color in enumerate(colors):
+                p.setBrush(QBrush(QColor(color)))
+                p.drawPie(pie_rect, i * span, span)
+            p.setBrush(Qt.NoBrush)
+            p.setPen(QPen(QColor(200, 200, 200, 180), 1))
+            p.drawEllipse(w // 2 - r, h // 2 - r, r * 2, r * 2)
 
 
 class PaletteItemWidget(QFrame):
@@ -604,6 +694,10 @@ class EditorCanvas(QWidget):
             cfg = copy.deepcopy(_DEFAULT_INDICATOR)
             cfg["x"], cfg["y"] = ox, oy
             overlay: OverlayItem = IndicatorOverlay(cfg, self)
+        elif item_type == ITEM_MULTISTATE:
+            cfg = copy.deepcopy(_DEFAULT_MULTISTATE)
+            cfg["x"], cfg["y"] = ox, oy
+            overlay = MultiStateOverlay(cfg, self)
         elif item_type == ITEM_BUTTON:
             cfg = copy.deepcopy(_DEFAULT_BUTTON)
             cfg["x"] = round((x - cfg["width"]  * s / 2) / s)
@@ -746,6 +840,14 @@ class PropertiesPanel(QWidget):
             self._row_color("color",   "Color:",       cfg.get("color",    "#00bcd4"))
             self._row_color("bg_color","Background:",  cfg.get("bg_color", "#0a0a1a"))
 
+        elif t == ITEM_MULTISTATE:
+            self._row_str("tag",           "Tag (DINT):",   cfg.get("tag",  ""))
+            self._row_int("x",             "X:",            cfg.get("x",    0))
+            self._row_int("y",             "Y:",            cfg.get("y",    0))
+            self._row_int("size",          "Size (px):",    cfg.get("size", 30))
+            self._row_color("default_color","Default Color:",cfg.get("default_color","#444444"))
+            self._row_states(cfg)
+
     def sync_from_overlay(self) -> None:
         """Update numeric/text field values from overlay.cfg (e.g. after drag)."""
         if not self._overlay:
@@ -802,6 +904,118 @@ class PropertiesPanel(QWidget):
         btn.clicked.connect(lambda _, k=key, b=btn: self._on_color(k, b))
         self._form.addRow(label, btn)
         self._widgets[key] = btn
+
+    def _row_states(self, cfg: dict) -> None:
+        """Build the state-list editor for a multistate indicator."""
+        outer = QWidget()
+        outer_v = QVBoxLayout(outer)
+        outer_v.setContentsMargins(0, 4, 0, 2)
+        outer_v.setSpacing(3)
+
+        hdr = QLabel("States  (value → color):")
+        hdr.setStyleSheet("color: #888; font-size: 10px; font-weight: bold;")
+        outer_v.addWidget(hdr)
+
+        rows_widget = QWidget()
+        rows_vbox = QVBoxLayout(rows_widget)
+        rows_vbox.setContentsMargins(0, 0, 0, 0)
+        rows_vbox.setSpacing(2)
+        outer_v.addWidget(rows_widget)
+
+        def rebuild_rows() -> None:
+            # Remove all existing row widgets
+            while rows_vbox.count():
+                item = rows_vbox.takeAt(0)
+                if item.widget():
+                    item.widget().deleteLater()
+            # Re-create one row per state
+            for idx, state in enumerate(cfg.get("states", [])):
+                row = QWidget()
+                rl = QHBoxLayout(row)
+                rl.setContentsMargins(0, 0, 0, 0)
+                rl.setSpacing(4)
+
+                spin = QSpinBox()
+                spin.setRange(-2_147_483_648, 2_147_483_647)
+                spin.setValue(int(state.get("value", idx)))
+                spin.setFixedWidth(60)
+                spin.setToolTip("Integer value that triggers this color")
+                rl.addWidget(spin)
+
+                clr = state.get("color", "#888888")
+                color_btn = QPushButton(clr)
+                color_btn.setFixedHeight(22)
+                color_btn.setStyleSheet(
+                    f"QPushButton {{ background: {clr}; color: #fff;"
+                    f" border: 1px solid #666; border-radius: 2px; font-size: 9px; }}"
+                )
+                rl.addWidget(color_btn, 1)
+
+                del_btn = QPushButton("×")
+                del_btn.setFixedSize(22, 22)
+                del_btn.setStyleSheet(
+                    "QPushButton { font-size: 14px; color: #ef5350; border: none;"
+                    " background: transparent; }"
+                )
+                rl.addWidget(del_btn)
+                rows_vbox.addWidget(row)
+
+                def on_value(v, i=idx):
+                    if not self._blocking and self._overlay:
+                        cfg.setdefault("states", [])[i]["value"] = v
+                        self._overlay.update()
+                        self.properties_changed.emit()
+
+                def on_color_click(i=idx, b=color_btn):
+                    if not self._overlay:
+                        return
+                    states = cfg.setdefault("states", [])
+                    c = QColorDialog.getColor(QColor(states[i].get("color", "#fff")),
+                                              self, "Choose state color")
+                    if c.isValid():
+                        h = c.name()
+                        states[i]["color"] = h
+                        b.setText(h)
+                        b.setStyleSheet(
+                            f"QPushButton {{ background: {h}; color: #fff;"
+                            f" border: 1px solid #666; border-radius: 2px; font-size: 9px; }}"
+                        )
+                        self._overlay.update()
+                        self.properties_changed.emit()
+
+                def on_delete(i=idx):
+                    if self._overlay:
+                        states = cfg.setdefault("states", [])
+                        if 0 <= i < len(states):
+                            states.pop(i)
+                        self._overlay.update()
+                        self.properties_changed.emit()
+                    rebuild_rows()
+
+                spin.valueChanged.connect(on_value)
+                color_btn.clicked.connect(on_color_click)
+                del_btn.clicked.connect(on_delete)
+
+        rebuild_rows()
+
+        add_btn = QPushButton("+ Add State")
+        add_btn.setFixedHeight(24)
+        add_btn.setStyleSheet("font-size: 10px;")
+
+        def on_add():
+            if not self._overlay:
+                return
+            states = cfg.setdefault("states", [])
+            next_val = max((s.get("value", 0) for s in states), default=-1) + 1
+            states.append({"value": next_val, "color": "#888888"})
+            self._overlay.update()
+            self.properties_changed.emit()
+            rebuild_rows()
+
+        add_btn.clicked.connect(on_add)
+        outer_v.addWidget(add_btn)
+
+        self._form.addRow(outer)
 
     # ── change handlers ────────────────────────────────────────────────────
 
@@ -1008,6 +1222,7 @@ class DiagramEditorDialog(QDialog):
 
         for itype, label in [
             (ITEM_INDICATOR,  "Indicator"),
+            (ITEM_MULTISTATE, "Multi-State"),
             (ITEM_BUTTON,     "Button"),
             (ITEM_TEXT_LABEL, "Text"),
             (ITEM_NUMERIC,    "Numeric"),
@@ -1063,6 +1278,11 @@ class DiagramEditorDialog(QDialog):
             c["type"] = ITEM_NUMERIC
             self._canvas.add_overlay(NumericDisplayOverlay(c, self._canvas))
 
+        for ms in diagram.get("multistate_indicators", []):
+            c = copy.deepcopy(ms)
+            c["type"] = ITEM_MULTISTATE
+            self._canvas.add_overlay(MultiStateOverlay(c, self._canvas))
+
         self._dirty_lbl.setText("")
 
     def _save(self) -> None:
@@ -1080,7 +1300,8 @@ class DiagramEditorDialog(QDialog):
         if self._image_path:
             d["image"] = self._image_path
 
-        indicators, buttons, text_labels, numeric_displays = [], [], [], []
+        indicators, buttons, text_labels, numeric_displays, multistate_indicators = \
+            [], [], [], [], []
         for ov in self._canvas.get_overlays():
             # Strip editor-only "_" keys and the "type" sentinel before saving
             c = {k: v for k, v in ov.cfg.items()
@@ -1094,11 +1315,14 @@ class DiagramEditorDialog(QDialog):
                 text_labels.append(c)
             elif t == ITEM_NUMERIC:
                 numeric_displays.append(c)
+            elif t == ITEM_MULTISTATE:
+                multistate_indicators.append(c)
 
-        d["indicators"]       = indicators
-        d["buttons"]          = buttons
-        d["text_labels"]      = text_labels
-        d["numeric_displays"] = numeric_displays
+        d["indicators"]            = indicators
+        d["buttons"]               = buttons
+        d["text_labels"]           = text_labels
+        d["numeric_displays"]      = numeric_displays
+        d["multistate_indicators"] = multistate_indicators
 
         try:
             with open(self._config_path, "w", encoding="utf-8") as f:
