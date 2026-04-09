@@ -31,7 +31,7 @@ import logging
 import os
 from typing import Dict, List, Optional
 
-from PyQt5.QtCore import QMimeData, QPoint, QRect, Qt, pyqtSignal
+from PyQt5.QtCore import QMimeData, QPoint, QRect, Qt, QTimer, pyqtSignal
 from PyQt5.QtGui import (
     QBrush, QColor, QDrag, QFont, QFontMetrics, QPainter, QPen, QPixmap,
 )
@@ -200,7 +200,8 @@ class IndicatorOverlay(OverlayItem):
     def paintEvent(self, _event) -> None:
         painter = QPainter(self)
         painter.setRenderHint(QPainter.Antialiasing)
-        size = self.cfg.get("size", 20)
+        scale = self._get_scale()
+        size = round(self.cfg.get("size", 20) * scale)
         r  = size // 2
         cx, cy = self.width() // 2, self.height() // 2
         # Drop shadow
@@ -235,11 +236,12 @@ class ButtonOverlay(OverlayItem):
     def paintEvent(self, _event) -> None:
         painter = QPainter(self)
         painter.setRenderHint(QPainter.Antialiasing)
+        scale = self._get_scale()
         painter.setBrush(QBrush(QColor(self.cfg.get("color_off", "#b71c1c"))))
         painter.setPen(QPen(QColor("#ffffff"), 1))
         painter.drawRoundedRect(1, 1, self.width() - 2, self.height() - 2, 4, 4)
         f = QFont()
-        f.setPointSize(self.cfg.get("font_size", 12))
+        f.setPointSize(max(6, round(self.cfg.get("font_size", 12) * scale)))
         f.setBold(bool(self.cfg.get("font_bold", False)))
         painter.setFont(f)
         painter.setPen(QColor(self.cfg.get("text_color", "#ffffff")))
@@ -262,8 +264,9 @@ class TextLabelOverlay(OverlayItem):
 
     def _refresh_geometry(self) -> None:
         scale = self._get_scale()
+        scaled_pt = max(6, round(self.cfg.get("font_size", 12) * scale))
         f = QFont()
-        f.setPointSize(self.cfg.get("font_size", 12))
+        f.setPointSize(scaled_pt)
         f.setBold(bool(self.cfg.get("bold", False)))
         fm = QFontMetrics(f)
         text = self.cfg.get("text", "")
@@ -278,8 +281,9 @@ class TextLabelOverlay(OverlayItem):
         painter.setRenderHint(QPainter.TextAntialiasing)
         if self._selected:
             painter.fillRect(self.rect(), QColor(0, 0, 0, 70))
+        scale = self._get_scale()
         f = QFont()
-        f.setPointSize(self.cfg.get("font_size", 12))
+        f.setPointSize(max(6, round(self.cfg.get("font_size", 12) * scale)))
         f.setBold(bool(self.cfg.get("bold", False)))
         painter.setFont(f)
         painter.setPen(QColor(self.cfg.get("color", "#ffffff")))
@@ -310,6 +314,7 @@ class NumericDisplayOverlay(OverlayItem):
     def paintEvent(self, _event) -> None:
         painter = QPainter(self)
         painter.setRenderHint(QPainter.Antialiasing)
+        scale = self._get_scale()
         fg = QColor(self.cfg.get("color", "#00bcd4"))
         bg = QColor(self.cfg.get("bg_color", "#0a0a1a"))
         w, h = self.width(), self.height()
@@ -319,13 +324,15 @@ class NumericDisplayOverlay(OverlayItem):
         painter.setPen(QPen(fg, 1))
         painter.drawRoundedRect(1, 1, w - 2, h - 2, 4, 4)
 
+        base_fs = self.cfg.get("font_size", 18)
+        scaled_fs = max(6, round(base_fs * scale))
         label = self.cfg.get("label", "")
         val_rect = QRect(self._PAD, 0, w - self._PAD * 2, h)
 
         if label:
             # Small label line at top
             lf = QFont()
-            lf.setPointSize(max(7, self.cfg.get("font_size", 18) - 7))
+            lf.setPointSize(max(6, round(max(7, base_fs - 7) * scale)))
             painter.setFont(lf)
             label_h = painter.fontMetrics().height() + 2
             painter.setPen(fg.lighter(150))
@@ -335,7 +342,7 @@ class NumericDisplayOverlay(OverlayItem):
 
         # Value (shows "—" in editor since no live data)
         vf = QFont()
-        vf.setPointSize(self.cfg.get("font_size", 18))
+        vf.setPointSize(scaled_fs)
         vf.setBold(True)
         painter.setFont(vf)
         painter.setPen(fg)
@@ -485,6 +492,26 @@ class EditorCanvas(QWidget):
 
     def get_scale(self) -> float:
         return self._scale
+
+    def rescale(self, max_size: tuple) -> None:
+        """Recompute scale from _bg_pixmap, resize canvas, and refresh all overlays."""
+        if not self._bg_pixmap:
+            return
+        iw, ih = self._bg_pixmap.width(), self._bg_pixmap.height()
+        mw, mh = max_size
+        scale = min(mw / iw, mh / ih, 1.0)
+        self._scale = scale
+        if scale < 1.0:
+            self._display_pixmap = self._bg_pixmap.scaled(
+                round(iw * scale), round(ih * scale),
+                Qt.KeepAspectRatio, Qt.SmoothTransformation,
+            )
+        else:
+            self._display_pixmap = self._bg_pixmap
+        self.setFixedSize(self._display_pixmap.size())
+        for overlay in self._overlays:
+            overlay._refresh_geometry()
+        self.update()
 
     def clear_image(self) -> None:
         self._bg_pixmap = None
@@ -853,6 +880,11 @@ class DiagramEditorDialog(QDialog):
 
         root.addWidget(splitter, 1)
 
+        # Debounce timer for dynamic canvas rescaling on window resize
+        self._resize_timer = QTimer(self)
+        self._resize_timer.setSingleShot(True)
+        self._resize_timer.timeout.connect(self._on_resize_timeout)
+
     def _make_toolbar(self) -> QWidget:
         bar = QWidget()
         bar.setFixedHeight(50)
@@ -1097,6 +1129,19 @@ class DiagramEditorDialog(QDialog):
 
     def _mark_dirty(self) -> None:
         self._dirty_lbl.setText("Unsaved changes")
+
+    # ── dynamic resize ─────────────────────────────────────────────────────
+
+    def resizeEvent(self, event) -> None:
+        super().resizeEvent(event)
+        self._resize_timer.start(150)
+
+    def _on_resize_timeout(self) -> None:
+        if self._canvas._bg_pixmap:
+            vp = self._scroll.viewport().size()
+            max_size = (max(400, vp.width() - 10), max(300, vp.height() - 10))
+            self._canvas.rescale(max_size)
+            self._update_scale_label()
 
     # ── keyboard shortcuts ─────────────────────────────────────────────────
 
