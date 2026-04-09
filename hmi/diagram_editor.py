@@ -966,7 +966,7 @@ class PropertiesPanel(QWidget):
                         self._overlay.update()
                         self.properties_changed.emit()
 
-                def on_color_click(i=idx, b=color_btn):
+                def on_color_click(i, b):
                     if not self._overlay:
                         return
                     states = cfg.setdefault("states", [])
@@ -983,7 +983,7 @@ class PropertiesPanel(QWidget):
                         self._overlay.update()
                         self.properties_changed.emit()
 
-                def on_delete(i=idx):
+                def on_delete(i):
                     if self._overlay:
                         states = cfg.setdefault("states", [])
                         if 0 <= i < len(states):
@@ -993,8 +993,10 @@ class PropertiesPanel(QWidget):
                     rebuild_rows()
 
                 spin.valueChanged.connect(on_value)
-                color_btn.clicked.connect(on_color_click)
-                del_btn.clicked.connect(on_delete)
+                # clicked emits a 'checked' bool — use lambdas to discard it
+                # so the captured index is not overwritten by False (= 0)
+                color_btn.clicked.connect(lambda _, i=idx, b=color_btn: on_color_click(i, b))
+                del_btn.clicked.connect(lambda _, i=idx: on_delete(i))
 
         rebuild_rows()
 
