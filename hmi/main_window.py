@@ -64,6 +64,7 @@ class MainWindow(QMainWindow):
         self._popup: Optional[PhotoPopup] = None
         self._ftp_connection_count = 0
         self._diagram_view = None
+        self._project_root = project_root
 
         self.setWindowTitle(title)
 
@@ -95,12 +96,19 @@ class MainWindow(QMainWindow):
         export_btn.setObjectName("export_btn")
         export_btn.clicked.connect(self._open_export)
 
+        edit_btn = QPushButton("EDIT DIAGRAM")
+        edit_btn.setObjectName("edit_diagram_btn")
+        edit_btn.setToolTip("Open the visual diagram editor")
+        edit_btn.clicked.connect(self._open_diagram_editor)
+
         header.addWidget(title_label, 1)
         header.addWidget(self._conn_label)
         header.addSpacing(16)
         header.addWidget(photos_btn)
         header.addSpacing(8)
         header.addWidget(export_btn)
+        header.addSpacing(8)
+        header.addWidget(edit_btn)
 
         root_layout.addLayout(header)
 
@@ -197,6 +205,17 @@ class MainWindow(QMainWindow):
         dlg = ExportDialog(
             watch_directory=self._photo_manager.watch_directory,
             photo_manager=self._photo_manager,
+            parent=self,
+        )
+        dlg.setStyleSheet(self.styleSheet())
+        dlg.exec_()
+
+    def _open_diagram_editor(self) -> None:
+        from hmi.diagram_editor import DiagramEditorDialog
+        config_path = os.path.join(self._project_root, "config.json")
+        dlg = DiagramEditorDialog(
+            config_path=config_path,
+            project_root=self._project_root,
             parent=self,
         )
         dlg.setStyleSheet(self.styleSheet())
