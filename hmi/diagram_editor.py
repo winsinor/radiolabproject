@@ -784,6 +784,19 @@ class PropertiesPanel(QWidget):
         )
         self.delete_btn.hide()
         root.addWidget(self.delete_btn)
+
+        self.convert_btn = QPushButton("→ Switch to Multi-State")
+        self.convert_btn.setStyleSheet(
+            "QPushButton { background: #1565c0; color: #fff; border-radius: 4px;"
+            " padding: 4px; }"
+            "QPushButton:hover { background: #1976d2; }"
+        )
+        self.convert_btn.setToolTip(
+            "Replace this indicator with a Multi-State indicator,\n"
+            "keeping the same tag, position, and size."
+        )
+        self.convert_btn.hide()
+        root.addWidget(self.convert_btn)
         root.addStretch()
 
         self._show_placeholder()
@@ -797,6 +810,7 @@ class PropertiesPanel(QWidget):
         if overlay is None:
             self._show_placeholder()
             self.delete_btn.hide()
+            self.convert_btn.hide()
             return
 
         self.delete_btn.show()
@@ -808,6 +822,7 @@ class PropertiesPanel(QWidget):
             self._row_int("x",        "X:",           cfg.get("x",    0))
             self._row_int("y",        "Y:",           cfg.get("y",    0))
             self._row_int("size",     "Size (px):",   cfg.get("size", 20))
+            self.convert_btn.show()
 
         elif t == ITEM_BUTTON:
             self._row_str("label",      "Label:",       cfg.get("label",     "Button"))
@@ -847,6 +862,10 @@ class PropertiesPanel(QWidget):
             self._row_int("size",          "Size (px):",    cfg.get("size", 30))
             self._row_color("default_color","Default Color:",cfg.get("default_color","#444444"))
             self._row_states(cfg)
+            self.convert_btn.hide()
+
+        else:
+            self.convert_btn.hide()
 
     def sync_from_overlay(self) -> None:
         """Update numeric/text field values from overlay.cfg (e.g. after drag)."""
@@ -1104,6 +1123,7 @@ class DiagramEditorDialog(QDialog):
         self._props = PropertiesPanel()
         self._props.properties_changed.connect(self._mark_dirty)
         self._props.delete_btn.clicked.connect(self._delete_selected)
+        self._props.convert_btn.clicked.connect(self._convert_indicator_to_multistate)
         self._props.setMinimumWidth(200)
         self._props.setMaximumWidth(280)
         splitter.addWidget(self._props)
@@ -1419,6 +1439,22 @@ class DiagramEditorDialog(QDialog):
         if ov:
             self._canvas.remove_overlay(ov)
             self._props.set_overlay(None)
+
+    def _convert_indicator_to_multistate(self) -> None:
+        ov = self._props._overlay
+        if ov is None or ov.cfg.get("type") != ITEM_INDICATOR:
+            return
+        old = ov.cfg
+        new_cfg = copy.deepcopy(_DEFAULT_MULTISTATE)
+        new_cfg["tag"]  = old.get("tag",  "")
+        new_cfg["x"]    = old.get("x",    100)
+        new_cfg["y"]    = old.get("y",    100)
+        new_cfg["size"] = old.get("size", 30)
+        self._canvas.remove_overlay(ov)
+        new_ov = MultiStateOverlay(new_cfg, self._canvas)
+        self._canvas.add_overlay(new_ov)
+        self._canvas._select(new_ov)
+        self._mark_dirty()
 
     def _mark_dirty(self) -> None:
         self._dirty_lbl.setText("Unsaved changes")
