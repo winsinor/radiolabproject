@@ -114,6 +114,10 @@ class OverlayItem(QWidget):
         self._drag_offset = QPoint()
         self.setCursor(Qt.SizeAllCursor)
 
+    def _get_scale(self) -> float:
+        """Return the canvas display scale (original-image px → canvas px)."""
+        return getattr(self.parentWidget(), "_scale", 1.0)
+
     def set_selected(self, val: bool) -> None:
         self._selected = val
         self.update()
@@ -178,17 +182,19 @@ class IndicatorOverlay(OverlayItem):
         self._refresh_geometry()
 
     def _sync_pos_to_cfg(self) -> None:
+        scale = self._get_scale()
         d = self.width()
-        self.cfg["x"] = self.x() + d // 2
-        self.cfg["y"] = self.y() + d // 2
+        self.cfg["x"] = round((self.x() + d // 2) / scale)
+        self.cfg["y"] = round((self.y() + d // 2) / scale)
 
     def _refresh_geometry(self) -> None:
+        scale = self._get_scale()
         size = self.cfg.get("size", 20)
-        d = size + self._PAD * 2
+        d = round((size + self._PAD * 2) * scale)
         self.resize(d, d)
         self.move(
-            self.cfg.get("x", 0) - d // 2,
-            self.cfg.get("y", 0) - d // 2,
+            round(self.cfg.get("x", 0) * scale) - d // 2,
+            round(self.cfg.get("y", 0) * scale) - d // 2,
         )
 
     def paintEvent(self, _event) -> None:
@@ -215,12 +221,16 @@ class ButtonOverlay(OverlayItem):
         self._refresh_geometry()
 
     def _sync_pos_to_cfg(self) -> None:
-        self.cfg["x"] = self.x()
-        self.cfg["y"] = self.y()
+        scale = self._get_scale()
+        self.cfg["x"] = round(self.x() / scale)
+        self.cfg["y"] = round(self.y() / scale)
 
     def _refresh_geometry(self) -> None:
-        self.resize(self.cfg.get("width", 100), self.cfg.get("height", 40))
-        self.move(self.cfg.get("x", 0), self.cfg.get("y", 0))
+        scale = self._get_scale()
+        self.resize(round(self.cfg.get("width",  100) * scale),
+                    round(self.cfg.get("height",  40) * scale))
+        self.move(round(self.cfg.get("x", 0) * scale),
+                  round(self.cfg.get("y", 0) * scale))
 
     def paintEvent(self, _event) -> None:
         painter = QPainter(self)
@@ -246,10 +256,12 @@ class TextLabelOverlay(OverlayItem):
         self._refresh_geometry()
 
     def _sync_pos_to_cfg(self) -> None:
-        self.cfg["x"] = self.x()
-        self.cfg["y"] = self.y()
+        scale = self._get_scale()
+        self.cfg["x"] = round(self.x() / scale)
+        self.cfg["y"] = round(self.y() / scale)
 
     def _refresh_geometry(self) -> None:
+        scale = self._get_scale()
         f = QFont()
         f.setPointSize(self.cfg.get("font_size", 12))
         f.setBold(bool(self.cfg.get("bold", False)))
@@ -258,7 +270,8 @@ class TextLabelOverlay(OverlayItem):
         w = fm.horizontalAdvance(text) + self._PAD * 2 + 16
         h = fm.height() + self._PAD * 2 + 8
         self.resize(max(60, w), max(28, h))
-        self.move(self.cfg.get("x", 0), self.cfg.get("y", 0))
+        self.move(round(self.cfg.get("x", 0) * scale),
+                  round(self.cfg.get("y", 0) * scale))
 
     def paintEvent(self, _event) -> None:
         painter = QPainter(self)
@@ -283,12 +296,16 @@ class NumericDisplayOverlay(OverlayItem):
         self._refresh_geometry()
 
     def _sync_pos_to_cfg(self) -> None:
-        self.cfg["x"] = self.x()
-        self.cfg["y"] = self.y()
+        scale = self._get_scale()
+        self.cfg["x"] = round(self.x() / scale)
+        self.cfg["y"] = round(self.y() / scale)
 
     def _refresh_geometry(self) -> None:
-        self.resize(self.cfg.get("width", 140), self.cfg.get("height", 52))
-        self.move(self.cfg.get("x", 0), self.cfg.get("y", 0))
+        scale = self._get_scale()
+        self.resize(round(self.cfg.get("width",  140) * scale),
+                    round(self.cfg.get("height",  52) * scale))
+        self.move(round(self.cfg.get("x", 0) * scale),
+                  round(self.cfg.get("y", 0) * scale))
 
     def paintEvent(self, _event) -> None:
         painter = QPainter(self)
@@ -435,23 +452,44 @@ class EditorCanvas(QWidget):
         super().__init__(parent)
         self.setAcceptDrops(True)
         self._bg_pixmap: Optional[QPixmap] = None
+        self._display_pixmap: Optional[QPixmap] = None   # scaled for display
+        self._scale: float = 1.0
         self._overlays: List[OverlayItem] = []
         self._selected: Optional[OverlayItem] = None
         self.setMinimumSize(400, 300)
 
     # ── image ──────────────────────────────────────────────────────────────
 
-    def load_image(self, path: str) -> bool:
+    def load_image(self, path: str, max_size=None) -> bool:
         px = QPixmap(path)
         if px.isNull():
             return False
         self._bg_pixmap = px
-        self.setFixedSize(px.size())
+        if max_size:
+            iw, ih = px.width(), px.height()
+            mw, mh = max_size
+            scale = min(mw / iw, mh / ih, 1.0)   # never scale up
+        else:
+            scale = 1.0
+        self._scale = scale
+        if scale < 1.0:
+            self._display_pixmap = px.scaled(
+                round(iw * scale), round(ih * scale),
+                Qt.KeepAspectRatio, Qt.SmoothTransformation,
+            )
+        else:
+            self._display_pixmap = px
+        self.setFixedSize(self._display_pixmap.size())
         self.update()
         return True
 
+    def get_scale(self) -> float:
+        return self._scale
+
     def clear_image(self) -> None:
         self._bg_pixmap = None
+        self._display_pixmap = None
+        self._scale = 1.0
         self.setMinimumSize(400, 300)
         self.setMaximumSize(16777215, 16777215)
         self.resize(400, 300)
@@ -519,23 +557,26 @@ class EditorCanvas(QWidget):
         event.acceptProposedAction()
 
     def _create_at(self, item_type: str, x: int, y: int) -> None:
+        # x, y are canvas (scaled) pixels — convert to original-image pixels for cfg
+        s = self._scale
+        ox, oy = round(x / s), round(y / s)
         if item_type == ITEM_INDICATOR:
             cfg = copy.deepcopy(_DEFAULT_INDICATOR)
-            cfg["x"], cfg["y"] = x, y
+            cfg["x"], cfg["y"] = ox, oy
             overlay: OverlayItem = IndicatorOverlay(cfg, self)
         elif item_type == ITEM_BUTTON:
             cfg = copy.deepcopy(_DEFAULT_BUTTON)
-            cfg["x"] = x - cfg["width"]  // 2
-            cfg["y"] = y - cfg["height"] // 2
+            cfg["x"] = round((x - cfg["width"]  * s / 2) / s)
+            cfg["y"] = round((y - cfg["height"] * s / 2) / s)
             overlay = ButtonOverlay(cfg, self)
         elif item_type == ITEM_TEXT_LABEL:
             cfg = copy.deepcopy(_DEFAULT_TEXT)
-            cfg["x"], cfg["y"] = x, y
+            cfg["x"], cfg["y"] = ox, oy
             overlay = TextLabelOverlay(cfg, self)
         elif item_type == ITEM_NUMERIC:
             cfg = copy.deepcopy(_DEFAULT_NUMERIC)
-            cfg["x"] = x - cfg["width"]  // 2
-            cfg["y"] = y - cfg["height"] // 2
+            cfg["x"] = round((x - cfg["width"]  * s / 2) / s)
+            cfg["y"] = round((y - cfg["height"] * s / 2) / s)
             overlay = NumericDisplayOverlay(cfg, self)
         else:
             return
@@ -551,8 +592,8 @@ class EditorCanvas(QWidget):
 
     def paintEvent(self, _event) -> None:
         painter = QPainter(self)
-        if self._bg_pixmap and not self._bg_pixmap.isNull():
-            painter.drawPixmap(self.rect(), self._bg_pixmap)
+        if self._display_pixmap and not self._display_pixmap.isNull():
+            painter.drawPixmap(self.rect(), self._display_pixmap)
         else:
             painter.fillRect(self.rect(), QColor("#1a1a2e"))
             painter.setPen(QColor("#555577"))
@@ -789,6 +830,7 @@ class DiagramEditorDialog(QDialog):
         scroll.setWidgetResizable(False)
         scroll.setAlignment(Qt.AlignCenter)
         scroll.setStyleSheet("QScrollArea { background: #111; }")
+        self._scroll = scroll
         splitter.addWidget(scroll)
 
         # Properties
@@ -826,12 +868,18 @@ class DiagramEditorDialog(QDialog):
             return b
 
         lay.addWidget(btn("Load Image…", self._load_image,
-                          "Load a PNG/JPG as the background diagram image"))
+                          "Load a PNG/JPG as the background diagram image\n"
+                          "Suggested max: ~830×720 px at default window size\n"
+                          "(larger images are auto-scaled to fit)"))
         lay.addWidget(btn("Clear Image",  self._clear_image,
                           "Remove the background image"))
         lay.addWidget(btn("Clear All",    self._clear_all,
                           "Remove all indicators, buttons, and text labels"))
         lay.addStretch()
+
+        self._scale_lbl = QLabel("")
+        self._scale_lbl.setStyleSheet("color: #888; font-size: 10px;")
+        lay.addWidget(self._scale_lbl)
 
         self._dirty_lbl = QLabel("")
         self._dirty_lbl.setStyleSheet("color: #ffb300; font-size: 11px;")
@@ -899,7 +947,8 @@ class DiagramEditorDialog(QDialog):
             full = os.path.join(self._project_root, rel)
             if os.path.isfile(full):
                 self._image_path = rel
-                self._canvas.load_image(full)
+                self._canvas.load_image(full, max_size=self._get_canvas_max_size())
+                self._update_scale_label()
 
         self._canvas.clear_overlays()
 
@@ -973,6 +1022,26 @@ class DiagramEditorDialog(QDialog):
             QMessageBox.critical(self, "Save Error",
                                  f"Could not write config.json:\n{exc}")
 
+    # ── helpers ────────────────────────────────────────────────────────────
+
+    def _get_canvas_max_size(self) -> tuple:
+        """Available canvas area based on current dialog size minus chrome."""
+        avail_w = max(400, self.width()  - 100 - 240 - 30)  # palette + props + handles
+        avail_h = max(300, self.height() -  50 -  30)        # toolbar + margins
+        return (avail_w, avail_h)
+
+    def _update_scale_label(self) -> None:
+        s = self._canvas.get_scale()
+        if s >= 1.0:
+            self._scale_lbl.setText("")
+        else:
+            bg = self._canvas._bg_pixmap
+            orig = f"{bg.width()}×{bg.height()}" if bg else "?"
+            self._scale_lbl.setText(
+                f"Display: {round(s * 100)}%  (original {orig} px — "
+                f"coords saved as original pixels)"
+            )
+
     # ── toolbar actions ────────────────────────────────────────────────────
 
     def _load_image(self) -> None:
@@ -982,12 +1051,15 @@ class DiagramEditorDialog(QDialog):
         )
         if not path:
             return
-        if self._canvas.load_image(path):
+        vp = self._scroll.viewport().size()
+        max_size = (vp.width() - 10, vp.height() - 10)
+        if self._canvas.load_image(path, max_size=max_size):
             try:
                 rel = os.path.relpath(path, self._project_root).replace("\\", "/")
             except ValueError:
                 rel = path
             self._image_path = rel
+            self._update_scale_label()
             self._mark_dirty()
         else:
             QMessageBox.warning(self, "Error", "Could not load the selected image.")
