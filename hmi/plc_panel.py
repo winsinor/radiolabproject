@@ -4,10 +4,15 @@ PLCPanel — QWidget that displays live PLC tag values and provides write contro
 Accepts normalised tag dicts ({"tag": "...", "label": "...", optional icon fields}).
 Call on_tags_updated(dict) from the main thread to refresh all displays.
 
-Layout per tag type:
-  BOOL  : [LED / icon]  Label   [Current: ON/OFF]  [Toggle] button
-  DINT  : Label   [LCD value display]   [SpinBox]  [Write] button
-  STRING: Label   [Read-only display]   [Text input]  [Write] button
+Layout (3-column horizontal strip):
+  ┌─────────────────────┬──────────────────────┬──────────────────────┐
+  │  Digital Bits       │  Integer Values       │  String Values       │
+  │  [●] Label  ON  [T] │  Label  [LCD] [v][W] │  Label [val] [in][W] │
+  │  [●] Label OFF  [T] │  …                    │  …                   │
+  │  …                  │                       │                      │
+  └─────────────────────┴──────────────────────┴──────────────────────┘
+
+Each column is independently scrollable.
 """
 
 import logging
@@ -23,7 +28,6 @@ from PyQt5.QtWidgets import (
     QLCDNumber,
     QLineEdit,
     QPushButton,
-    QScrollArea,
     QSizePolicy,
     QSpinBox,
     QVBoxLayout,
@@ -66,30 +70,23 @@ class PLCPanel(QWidget):
         self._str_display: Dict[str, QLineEdit] = {}
         self._str_input: Dict[str, QLineEdit] = {}
 
-        # Build UI
+        # ── Build UI ──────────────────────────────────────────────────────
         outer = QVBoxLayout(self)
-        outer.setContentsMargins(10, 10, 10, 10)
-        outer.setSpacing(12)
+        outer.setContentsMargins(6, 4, 6, 4)
+        outer.setSpacing(0)
 
-        scroll_area = QScrollArea()
-        scroll_area.setWidgetResizable(True)
-        scroll_area.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        columns = QHBoxLayout()
+        columns.setSpacing(8)
 
-        container = QWidget()
-        layout = QVBoxLayout(container)
-        layout.setContentsMargins(6, 6, 6, 6)
-        layout.setSpacing(14)
+        for build_fn, data in [
+            (self._build_bits_group,    bit_dicts),
+            (self._build_dints_group,   dint_dicts),
+            (self._build_strings_group, string_dicts),
+        ]:
+            if data:
+                columns.addWidget(build_fn(data), 1)
 
-        if bit_dicts:
-            layout.addWidget(self._build_bits_group(bit_dicts))
-        if dint_dicts:
-            layout.addWidget(self._build_dints_group(dint_dicts))
-        if string_dicts:
-            layout.addWidget(self._build_strings_group(string_dicts))
-
-        layout.addStretch()
-        scroll_area.setWidget(container)
-        outer.addWidget(scroll_area)
+        outer.addLayout(columns)
 
     # ------------------------------------------------------------------
     # Group builders
@@ -101,7 +98,6 @@ class PLCPanel(QWidget):
             return None
         full = os.path.join(self._project_root, "hmi", "resources", path) \
             if not os.path.isabs(path) else path
-        # Also try relative to project root directly
         if not os.path.isfile(full):
             full = os.path.join(self._project_root, path)
         if not os.path.isfile(full):
@@ -114,13 +110,14 @@ class PLCPanel(QWidget):
     def _build_bits_group(self, tag_dicts: List[dict]) -> QGroupBox:
         group = QGroupBox("Digital Bits (BOOL)")
         vbox = QVBoxLayout(group)
-        vbox.setSpacing(6)
+        vbox.setSpacing(4)
+        vbox.setContentsMargins(6, 6, 6, 6)
 
         for d in tag_dicts:
             tag   = d["tag"]
             label = d.get("label", tag.split(".")[-1])
             row   = QHBoxLayout()
-            row.setSpacing(10)
+            row.setSpacing(8)
 
             # Indicator: image icon if configured, else CSS LED dot
             led = QLabel()
@@ -139,17 +136,18 @@ class PLCPanel(QWidget):
 
             name_label = QLabel(label)
             name_label.setObjectName("tag_label")
-            name_label.setMinimumWidth(200)
+            name_label.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
             name_label.setToolTip(tag)
 
             val_label = QLabel("OFF")
             val_label.setObjectName("value_label")
-            val_label.setMinimumWidth(50)
+            val_label.setFixedWidth(38)
+            val_label.setAlignment(Qt.AlignCenter)
             self._bit_val[tag] = val_label
 
             toggle_btn = QPushButton("Toggle")
             toggle_btn.setObjectName("toggle_btn_off")
-            toggle_btn.setFixedWidth(70)
+            toggle_btn.setFixedWidth(60)
             toggle_btn.clicked.connect(lambda checked, t=tag: self._toggle_bit(t))
             self._bit_toggle[tag] = toggle_btn
 
@@ -157,94 +155,96 @@ class PLCPanel(QWidget):
             row.addWidget(name_label, 1)
             row.addWidget(val_label)
             row.addWidget(toggle_btn)
-            row.addStretch()
             vbox.addLayout(row)
 
+        vbox.addStretch()
         return group
 
     def _build_dints_group(self, tag_dicts: List[dict]) -> QGroupBox:
         group = QGroupBox("Integer Values (DINT)")
         vbox = QVBoxLayout(group)
-        vbox.setSpacing(6)
+        vbox.setSpacing(4)
+        vbox.setContentsMargins(6, 6, 6, 6)
 
         for d in tag_dicts:
             tag   = d["tag"]
             label = d.get("label", tag.split(".")[-1])
             row   = QHBoxLayout()
-            row.setSpacing(10)
+            row.setSpacing(8)
 
             name_label = QLabel(label)
             name_label.setObjectName("tag_label")
-            name_label.setMinimumWidth(200)
+            name_label.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
             name_label.setToolTip(tag)
 
-            lcd = QLCDNumber(10)
+            lcd = QLCDNumber(8)
             lcd.setSegmentStyle(QLCDNumber.Flat)
-            lcd.setFixedHeight(36)
-            lcd.setMinimumWidth(120)
+            lcd.setFixedHeight(30)
+            lcd.setMinimumWidth(80)
             lcd.display(0)
             self._dint_lcd[tag] = lcd
 
             spin = QSpinBox()
             spin.setRange(-2_147_483_648, 2_147_483_647)
-            spin.setFixedWidth(120)
+            spin.setFixedWidth(90)
             spin.setToolTip("Enter value to write")
             self._dint_spin[tag] = spin
 
             write_btn = QPushButton("Write")
             write_btn.setObjectName("write_btn")
-            write_btn.setFixedWidth(60)
+            write_btn.setFixedWidth(72)
             write_btn.clicked.connect(lambda checked, t=tag: self._write_dint(t))
 
             row.addWidget(name_label, 1)
             row.addWidget(lcd)
             row.addWidget(spin)
             row.addWidget(write_btn)
-            row.addStretch()
             vbox.addLayout(row)
 
+        vbox.addStretch()
         return group
 
     def _build_strings_group(self, tag_dicts: List[dict]) -> QGroupBox:
         group = QGroupBox("String Values (STRING)")
         vbox = QVBoxLayout(group)
-        vbox.setSpacing(6)
+        vbox.setSpacing(4)
+        vbox.setContentsMargins(6, 6, 6, 6)
 
         for d in tag_dicts:
             tag   = d["tag"]
             label = d.get("label", tag.split(".")[-1])
             row   = QHBoxLayout()
-            row.setSpacing(10)
+            row.setSpacing(8)
 
             name_label = QLabel(label)
             name_label.setObjectName("tag_label")
-            name_label.setMinimumWidth(200)
+            name_label.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
             name_label.setToolTip(tag)
 
             display = QLineEdit()
             display.setReadOnly(True)
-            display.setMinimumWidth(150)
+            display.setMinimumWidth(100)
             display.setPlaceholderText("—")
             self._str_display[tag] = display
 
             inp = QLineEdit()
-            inp.setMinimumWidth(150)
+            inp.setMinimumWidth(100)
             inp.setMaxLength(82)  # AB STRING max is 82 chars
-            inp.setPlaceholderText("Value to write…")
+            inp.setPlaceholderText("Write…")
             self._str_input[tag] = inp
 
             write_btn = QPushButton("Write")
             write_btn.setObjectName("write_btn")
-            write_btn.setFixedWidth(60)
+            write_btn.setFixedWidth(72)
             write_btn.clicked.connect(lambda checked, t=tag: self._write_string(t))
 
             row.addWidget(name_label, 1)
             row.addWidget(display)
             row.addWidget(inp)
             row.addWidget(write_btn)
-            row.addStretch()
             vbox.addLayout(row)
 
+        vbox.addStretch()
         return group
 
     # ------------------------------------------------------------------

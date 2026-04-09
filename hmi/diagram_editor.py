@@ -31,7 +31,7 @@ import logging
 import os
 from typing import Dict, List, Optional
 
-from PyQt5.QtCore import QMimeData, QPoint, QRect, Qt, pyqtSignal
+from PyQt5.QtCore import QMimeData, QPoint, QRect, Qt, QTimer, pyqtSignal
 from PyQt5.QtGui import (
     QBrush, QColor, QDrag, QFont, QFontMetrics, QPainter, QPen, QPixmap,
 )
@@ -50,6 +50,7 @@ ITEM_INDICATOR  = "indicator"
 ITEM_BUTTON     = "button"
 ITEM_TEXT_LABEL = "text_label"
 ITEM_NUMERIC    = "numeric_display"
+ITEM_MULTISTATE = "multistate_indicator"
 PALETTE_MIME    = "application/x-diagram-palette"
 
 # Editor-only "_" prefixed keys are stripped when writing to config.json
@@ -91,6 +92,18 @@ _DEFAULT_NUMERIC: dict = {
     "color": "#00bcd4",
     "bg_color": "#0a0a1a",
 }
+_DEFAULT_MULTISTATE: dict = {
+    "type": ITEM_MULTISTATE,
+    "tag": "",
+    "x": 100, "y": 100,
+    "size": 30,
+    "states": [
+        {"value": 0, "color": "#b71c1c"},
+        {"value": 1, "color": "#00e676"},
+        {"value": 2, "color": "#ffb300"},
+    ],
+    "default_color": "#444444",
+}
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -113,6 +126,10 @@ class OverlayItem(QWidget):
         self._selected = False
         self._drag_offset = QPoint()
         self.setCursor(Qt.SizeAllCursor)
+
+    def _get_scale(self) -> float:
+        """Return the canvas display scale (original-image px → canvas px)."""
+        return getattr(self.parentWidget(), "_scale", 1.0)
 
     def set_selected(self, val: bool) -> None:
         self._selected = val
@@ -178,23 +195,26 @@ class IndicatorOverlay(OverlayItem):
         self._refresh_geometry()
 
     def _sync_pos_to_cfg(self) -> None:
+        scale = self._get_scale()
         d = self.width()
-        self.cfg["x"] = self.x() + d // 2
-        self.cfg["y"] = self.y() + d // 2
+        self.cfg["x"] = round((self.x() + d // 2) / scale)
+        self.cfg["y"] = round((self.y() + d // 2) / scale)
 
     def _refresh_geometry(self) -> None:
+        scale = self._get_scale()
         size = self.cfg.get("size", 20)
-        d = size + self._PAD * 2
+        d = round((size + self._PAD * 2) * scale)
         self.resize(d, d)
         self.move(
-            self.cfg.get("x", 0) - d // 2,
-            self.cfg.get("y", 0) - d // 2,
+            round(self.cfg.get("x", 0) * scale) - d // 2,
+            round(self.cfg.get("y", 0) * scale) - d // 2,
         )
 
     def paintEvent(self, _event) -> None:
         painter = QPainter(self)
         painter.setRenderHint(QPainter.Antialiasing)
-        size = self.cfg.get("size", 20)
+        scale = self._get_scale()
+        size = round(self.cfg.get("size", 20) * scale)
         r  = size // 2
         cx, cy = self.width() // 2, self.height() // 2
         # Drop shadow
@@ -215,21 +235,26 @@ class ButtonOverlay(OverlayItem):
         self._refresh_geometry()
 
     def _sync_pos_to_cfg(self) -> None:
-        self.cfg["x"] = self.x()
-        self.cfg["y"] = self.y()
+        scale = self._get_scale()
+        self.cfg["x"] = round(self.x() / scale)
+        self.cfg["y"] = round(self.y() / scale)
 
     def _refresh_geometry(self) -> None:
-        self.resize(self.cfg.get("width", 100), self.cfg.get("height", 40))
-        self.move(self.cfg.get("x", 0), self.cfg.get("y", 0))
+        scale = self._get_scale()
+        self.resize(round(self.cfg.get("width",  100) * scale),
+                    round(self.cfg.get("height",  40) * scale))
+        self.move(round(self.cfg.get("x", 0) * scale),
+                  round(self.cfg.get("y", 0) * scale))
 
     def paintEvent(self, _event) -> None:
         painter = QPainter(self)
         painter.setRenderHint(QPainter.Antialiasing)
+        scale = self._get_scale()
         painter.setBrush(QBrush(QColor(self.cfg.get("color_off", "#b71c1c"))))
         painter.setPen(QPen(QColor("#ffffff"), 1))
         painter.drawRoundedRect(1, 1, self.width() - 2, self.height() - 2, 4, 4)
         f = QFont()
-        f.setPointSize(self.cfg.get("font_size", 12))
+        f.setPointSize(max(6, round(self.cfg.get("font_size", 12) * scale)))
         f.setBold(bool(self.cfg.get("font_bold", False)))
         painter.setFont(f)
         painter.setPen(QColor(self.cfg.get("text_color", "#ffffff")))
@@ -246,27 +271,32 @@ class TextLabelOverlay(OverlayItem):
         self._refresh_geometry()
 
     def _sync_pos_to_cfg(self) -> None:
-        self.cfg["x"] = self.x()
-        self.cfg["y"] = self.y()
+        scale = self._get_scale()
+        self.cfg["x"] = round(self.x() / scale)
+        self.cfg["y"] = round(self.y() / scale)
 
     def _refresh_geometry(self) -> None:
+        scale = self._get_scale()
+        scaled_pt = max(6, round(self.cfg.get("font_size", 12) * scale))
         f = QFont()
-        f.setPointSize(self.cfg.get("font_size", 12))
+        f.setPointSize(scaled_pt)
         f.setBold(bool(self.cfg.get("bold", False)))
         fm = QFontMetrics(f)
         text = self.cfg.get("text", "")
         w = fm.horizontalAdvance(text) + self._PAD * 2 + 16
         h = fm.height() + self._PAD * 2 + 8
         self.resize(max(60, w), max(28, h))
-        self.move(self.cfg.get("x", 0), self.cfg.get("y", 0))
+        self.move(round(self.cfg.get("x", 0) * scale),
+                  round(self.cfg.get("y", 0) * scale))
 
     def paintEvent(self, _event) -> None:
         painter = QPainter(self)
         painter.setRenderHint(QPainter.TextAntialiasing)
         if self._selected:
             painter.fillRect(self.rect(), QColor(0, 0, 0, 70))
+        scale = self._get_scale()
         f = QFont()
-        f.setPointSize(self.cfg.get("font_size", 12))
+        f.setPointSize(max(6, round(self.cfg.get("font_size", 12) * scale)))
         f.setBold(bool(self.cfg.get("bold", False)))
         painter.setFont(f)
         painter.setPen(QColor(self.cfg.get("color", "#ffffff")))
@@ -283,16 +313,21 @@ class NumericDisplayOverlay(OverlayItem):
         self._refresh_geometry()
 
     def _sync_pos_to_cfg(self) -> None:
-        self.cfg["x"] = self.x()
-        self.cfg["y"] = self.y()
+        scale = self._get_scale()
+        self.cfg["x"] = round(self.x() / scale)
+        self.cfg["y"] = round(self.y() / scale)
 
     def _refresh_geometry(self) -> None:
-        self.resize(self.cfg.get("width", 140), self.cfg.get("height", 52))
-        self.move(self.cfg.get("x", 0), self.cfg.get("y", 0))
+        scale = self._get_scale()
+        self.resize(round(self.cfg.get("width",  140) * scale),
+                    round(self.cfg.get("height",  52) * scale))
+        self.move(round(self.cfg.get("x", 0) * scale),
+                  round(self.cfg.get("y", 0) * scale))
 
     def paintEvent(self, _event) -> None:
         painter = QPainter(self)
         painter.setRenderHint(QPainter.Antialiasing)
+        scale = self._get_scale()
         fg = QColor(self.cfg.get("color", "#00bcd4"))
         bg = QColor(self.cfg.get("bg_color", "#0a0a1a"))
         w, h = self.width(), self.height()
@@ -302,13 +337,15 @@ class NumericDisplayOverlay(OverlayItem):
         painter.setPen(QPen(fg, 1))
         painter.drawRoundedRect(1, 1, w - 2, h - 2, 4, 4)
 
+        base_fs = self.cfg.get("font_size", 18)
+        scaled_fs = max(6, round(base_fs * scale))
         label = self.cfg.get("label", "")
         val_rect = QRect(self._PAD, 0, w - self._PAD * 2, h)
 
         if label:
             # Small label line at top
             lf = QFont()
-            lf.setPointSize(max(7, self.cfg.get("font_size", 18) - 7))
+            lf.setPointSize(max(6, round(max(7, base_fs - 7) * scale)))
             painter.setFont(lf)
             label_h = painter.fontMetrics().height() + 2
             painter.setPen(fg.lighter(150))
@@ -318,11 +355,76 @@ class NumericDisplayOverlay(OverlayItem):
 
         # Value (shows "—" in editor since no live data)
         vf = QFont()
-        vf.setPointSize(self.cfg.get("font_size", 18))
+        vf.setPointSize(scaled_fs)
         vf.setBold(True)
         painter.setFont(vf)
         painter.setPen(fg)
         painter.drawText(val_rect, Qt.AlignCenter, "—")
+        self._paint_selection_border(painter)
+
+
+class MultiStateOverlay(OverlayItem):
+    """
+    Circle indicator driven by a DINT tag.
+    Each state maps an integer value to a display color (FactoryTalk-style).
+    Rendered as a pie chart of all defined state colors in the editor.
+    """
+    _PAD = 16
+
+    def __init__(self, cfg: dict, parent: QWidget):
+        super().__init__(cfg, parent)
+        self._refresh_geometry()
+
+    def _sync_pos_to_cfg(self) -> None:
+        scale = self._get_scale()
+        d = self.width()
+        self.cfg["x"] = round((self.x() + d // 2) / scale)
+        self.cfg["y"] = round((self.y() + d // 2) / scale)
+
+    def _refresh_geometry(self) -> None:
+        scale = self._get_scale()
+        size = self.cfg.get("size", 20)
+        d = round((size + self._PAD * 2) * scale)
+        self.resize(d, d)
+        self.move(
+            round(self.cfg.get("x", 0) * scale) - d // 2,
+            round(self.cfg.get("y", 0) * scale) - d // 2,
+        )
+
+    def paintEvent(self, _event) -> None:
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.Antialiasing)
+        scale = self._get_scale()
+        size = round(self.cfg.get("size", 20) * scale)
+        r = size // 2
+        cx, cy = self.width() // 2, self.height() // 2
+        states = self.cfg.get("states", [])
+
+        # Drop shadow
+        painter.setBrush(QBrush(QColor(0, 0, 0, 60)))
+        painter.setPen(Qt.NoPen)
+        painter.drawEllipse(cx - r + 2, cy - r + 2, size, size)
+
+        if not states:
+            painter.setBrush(QBrush(QColor(self.cfg.get("default_color", "#444444"))))
+            painter.drawEllipse(cx - r, cy - r, size, size)
+        elif len(states) == 1:
+            painter.setBrush(QBrush(QColor(states[0].get("color", "#444444"))))
+            painter.drawEllipse(cx - r, cy - r, size, size)
+        else:
+            # Pie-chart segments — one per state — so the editor is self-documenting
+            n = len(states)
+            span = round(5760 / n)   # Qt angle units: 1/16 degree; 5760 = 360°
+            pie_rect = QRect(cx - r, cy - r, size, size)
+            for i, state in enumerate(states):
+                painter.setBrush(QBrush(QColor(state.get("color", "#444444"))))
+                painter.drawPie(pie_rect, i * span, span)
+
+        # Thin white outline to distinguish from the solid-color indicator
+        painter.setBrush(Qt.NoBrush)
+        painter.setPen(QPen(QColor(255, 255, 255, 130), max(1, round(scale * 1.5))))
+        painter.drawEllipse(cx - r, cy - r, size, size)
+
         self._paint_selection_border(painter)
 
 
@@ -373,6 +475,18 @@ class _PaletteIcon(QWidget):
             f.setBold(True)
             p.setFont(f)
             p.drawText(QRect(4, h // 4, w - 8, h // 2), Qt.AlignCenter, "123")
+        elif self._type == ITEM_MULTISTATE:
+            r = w // 2 - 6
+            colors = ["#b71c1c", "#00e676", "#ffb300"]
+            span = 5760 // 3
+            pie_rect = QRect(w // 2 - r, h // 2 - r, r * 2, r * 2)
+            p.setPen(Qt.NoPen)
+            for i, color in enumerate(colors):
+                p.setBrush(QBrush(QColor(color)))
+                p.drawPie(pie_rect, i * span, span)
+            p.setBrush(Qt.NoBrush)
+            p.setPen(QPen(QColor(200, 200, 200, 180), 1))
+            p.drawEllipse(w // 2 - r, h // 2 - r, r * 2, r * 2)
 
 
 class PaletteItemWidget(QFrame):
@@ -430,32 +544,86 @@ class EditorCanvas(QWidget):
     """
     item_selected = pyqtSignal(object)   # OverlayItem or None
     items_changed = pyqtSignal()
+    zoom_changed  = pyqtSignal()         # emitted whenever _scale changes
 
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setAcceptDrops(True)
         self._bg_pixmap: Optional[QPixmap] = None
+        self._display_pixmap: Optional[QPixmap] = None   # scaled for display
+        self._scale: float = 1.0
         self._overlays: List[OverlayItem] = []
         self._selected: Optional[OverlayItem] = None
         self.setMinimumSize(400, 300)
 
     # ── image ──────────────────────────────────────────────────────────────
 
-    def load_image(self, path: str) -> bool:
+    def load_image(self, path: str, max_size=None) -> bool:
         px = QPixmap(path)
         if px.isNull():
             return False
         self._bg_pixmap = px
-        self.setFixedSize(px.size())
-        self.update()
+        iw, ih = px.width(), px.height()
+        if max_size:
+            mw, mh = max_size
+            scale = min(mw / iw, mh / ih, 1.0)   # auto-fit: never upscale
+        else:
+            scale = 1.0
+        self._apply_scale(scale)
         return True
+
+    def get_scale(self) -> float:
+        return self._scale
+
+    def get_zoom_pct(self) -> int:
+        return round(self._scale * 100)
+
+    def _apply_scale(self, scale: float) -> None:
+        """Internal: set _scale, rebuild display pixmap, refresh overlays, emit signal."""
+        self._scale = max(0.1, min(5.0, scale))
+        if self._bg_pixmap:
+            iw, ih = self._bg_pixmap.width(), self._bg_pixmap.height()
+            s = self._scale
+            self._display_pixmap = self._bg_pixmap.scaled(
+                max(1, round(iw * s)), max(1, round(ih * s)),
+                Qt.KeepAspectRatio, Qt.SmoothTransformation,
+            )
+            self.setFixedSize(self._display_pixmap.size())
+        for overlay in self._overlays:
+            overlay._refresh_geometry()
+        self.update()
+        self.zoom_changed.emit()
+
+    def set_zoom(self, scale: float) -> None:
+        """Explicitly set zoom to scale in [0.1, 5.0]."""
+        if self._bg_pixmap:
+            self._apply_scale(scale)
+
+    def zoom_in(self) -> None:
+        new_pct = min(500, round(self._scale * 100) + 10)
+        self.set_zoom(new_pct / 100)
+
+    def zoom_out(self) -> None:
+        new_pct = max(10, round(self._scale * 100) - 10)
+        self.set_zoom(new_pct / 100)
+
+    def rescale(self, max_size: tuple) -> None:
+        """Auto-fit: recompute scale from _bg_pixmap to fill max_size (never upscale)."""
+        if not self._bg_pixmap:
+            return
+        iw, ih = self._bg_pixmap.width(), self._bg_pixmap.height()
+        mw, mh = max_size
+        self._apply_scale(min(mw / iw, mh / ih, 1.0))
 
     def clear_image(self) -> None:
         self._bg_pixmap = None
+        self._display_pixmap = None
+        self._scale = 1.0
         self.setMinimumSize(400, 300)
         self.setMaximumSize(16777215, 16777215)
         self.resize(400, 300)
         self.update()
+        self.zoom_changed.emit()
 
     # ── overlays ───────────────────────────────────────────────────────────
 
@@ -519,23 +687,30 @@ class EditorCanvas(QWidget):
         event.acceptProposedAction()
 
     def _create_at(self, item_type: str, x: int, y: int) -> None:
+        # x, y are canvas (scaled) pixels — convert to original-image pixels for cfg
+        s = self._scale
+        ox, oy = round(x / s), round(y / s)
         if item_type == ITEM_INDICATOR:
             cfg = copy.deepcopy(_DEFAULT_INDICATOR)
-            cfg["x"], cfg["y"] = x, y
+            cfg["x"], cfg["y"] = ox, oy
             overlay: OverlayItem = IndicatorOverlay(cfg, self)
+        elif item_type == ITEM_MULTISTATE:
+            cfg = copy.deepcopy(_DEFAULT_MULTISTATE)
+            cfg["x"], cfg["y"] = ox, oy
+            overlay = MultiStateOverlay(cfg, self)
         elif item_type == ITEM_BUTTON:
             cfg = copy.deepcopy(_DEFAULT_BUTTON)
-            cfg["x"] = x - cfg["width"]  // 2
-            cfg["y"] = y - cfg["height"] // 2
+            cfg["x"] = round((x - cfg["width"]  * s / 2) / s)
+            cfg["y"] = round((y - cfg["height"] * s / 2) / s)
             overlay = ButtonOverlay(cfg, self)
         elif item_type == ITEM_TEXT_LABEL:
             cfg = copy.deepcopy(_DEFAULT_TEXT)
-            cfg["x"], cfg["y"] = x, y
+            cfg["x"], cfg["y"] = ox, oy
             overlay = TextLabelOverlay(cfg, self)
         elif item_type == ITEM_NUMERIC:
             cfg = copy.deepcopy(_DEFAULT_NUMERIC)
-            cfg["x"] = x - cfg["width"]  // 2
-            cfg["y"] = y - cfg["height"] // 2
+            cfg["x"] = round((x - cfg["width"]  * s / 2) / s)
+            cfg["y"] = round((y - cfg["height"] * s / 2) / s)
             overlay = NumericDisplayOverlay(cfg, self)
         else:
             return
@@ -551,8 +726,8 @@ class EditorCanvas(QWidget):
 
     def paintEvent(self, _event) -> None:
         painter = QPainter(self)
-        if self._bg_pixmap and not self._bg_pixmap.isNull():
-            painter.drawPixmap(self.rect(), self._bg_pixmap)
+        if self._display_pixmap and not self._display_pixmap.isNull():
+            painter.drawPixmap(self.rect(), self._display_pixmap)
         else:
             painter.fillRect(self.rect(), QColor("#1a1a2e"))
             painter.setPen(QColor("#555577"))
@@ -560,6 +735,17 @@ class EditorCanvas(QWidget):
                 self.rect(), Qt.AlignCenter,
                 "No background image\nLoad an image via the toolbar above",
             )
+
+    # ── Ctrl+scroll zoom ──────────────────────────────────────────────────
+
+    def wheelEvent(self, event) -> None:
+        if event.modifiers() & Qt.ControlModifier:
+            steps = event.angleDelta().y() / 120   # ±1 per notch
+            new_pct = max(10, min(500, round(self._scale * 100) + round(steps * 10)))
+            self.set_zoom(new_pct / 100)
+            event.accept()
+        else:
+            super().wheelEvent(event)
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -654,6 +840,14 @@ class PropertiesPanel(QWidget):
             self._row_color("color",   "Color:",       cfg.get("color",    "#00bcd4"))
             self._row_color("bg_color","Background:",  cfg.get("bg_color", "#0a0a1a"))
 
+        elif t == ITEM_MULTISTATE:
+            self._row_str("tag",           "Tag (DINT):",   cfg.get("tag",  ""))
+            self._row_int("x",             "X:",            cfg.get("x",    0))
+            self._row_int("y",             "Y:",            cfg.get("y",    0))
+            self._row_int("size",          "Size (px):",    cfg.get("size", 30))
+            self._row_color("default_color","Default Color:",cfg.get("default_color","#444444"))
+            self._row_states(cfg)
+
     def sync_from_overlay(self) -> None:
         """Update numeric/text field values from overlay.cfg (e.g. after drag)."""
         if not self._overlay:
@@ -710,6 +904,118 @@ class PropertiesPanel(QWidget):
         btn.clicked.connect(lambda _, k=key, b=btn: self._on_color(k, b))
         self._form.addRow(label, btn)
         self._widgets[key] = btn
+
+    def _row_states(self, cfg: dict) -> None:
+        """Build the state-list editor for a multistate indicator."""
+        outer = QWidget()
+        outer_v = QVBoxLayout(outer)
+        outer_v.setContentsMargins(0, 4, 0, 2)
+        outer_v.setSpacing(3)
+
+        hdr = QLabel("States  (value → color):")
+        hdr.setStyleSheet("color: #888; font-size: 10px; font-weight: bold;")
+        outer_v.addWidget(hdr)
+
+        rows_widget = QWidget()
+        rows_vbox = QVBoxLayout(rows_widget)
+        rows_vbox.setContentsMargins(0, 0, 0, 0)
+        rows_vbox.setSpacing(2)
+        outer_v.addWidget(rows_widget)
+
+        def rebuild_rows() -> None:
+            # Remove all existing row widgets
+            while rows_vbox.count():
+                item = rows_vbox.takeAt(0)
+                if item.widget():
+                    item.widget().deleteLater()
+            # Re-create one row per state
+            for idx, state in enumerate(cfg.get("states", [])):
+                row = QWidget()
+                rl = QHBoxLayout(row)
+                rl.setContentsMargins(0, 0, 0, 0)
+                rl.setSpacing(4)
+
+                spin = QSpinBox()
+                spin.setRange(-2_147_483_648, 2_147_483_647)
+                spin.setValue(int(state.get("value", idx)))
+                spin.setFixedWidth(60)
+                spin.setToolTip("Integer value that triggers this color")
+                rl.addWidget(spin)
+
+                clr = state.get("color", "#888888")
+                color_btn = QPushButton(clr)
+                color_btn.setFixedHeight(22)
+                color_btn.setStyleSheet(
+                    f"QPushButton {{ background: {clr}; color: #fff;"
+                    f" border: 1px solid #666; border-radius: 2px; font-size: 9px; }}"
+                )
+                rl.addWidget(color_btn, 1)
+
+                del_btn = QPushButton("×")
+                del_btn.setFixedSize(22, 22)
+                del_btn.setStyleSheet(
+                    "QPushButton { font-size: 14px; color: #ef5350; border: none;"
+                    " background: transparent; }"
+                )
+                rl.addWidget(del_btn)
+                rows_vbox.addWidget(row)
+
+                def on_value(v, i=idx):
+                    if not self._blocking and self._overlay:
+                        cfg.setdefault("states", [])[i]["value"] = v
+                        self._overlay.update()
+                        self.properties_changed.emit()
+
+                def on_color_click(i=idx, b=color_btn):
+                    if not self._overlay:
+                        return
+                    states = cfg.setdefault("states", [])
+                    c = QColorDialog.getColor(QColor(states[i].get("color", "#fff")),
+                                              self, "Choose state color")
+                    if c.isValid():
+                        h = c.name()
+                        states[i]["color"] = h
+                        b.setText(h)
+                        b.setStyleSheet(
+                            f"QPushButton {{ background: {h}; color: #fff;"
+                            f" border: 1px solid #666; border-radius: 2px; font-size: 9px; }}"
+                        )
+                        self._overlay.update()
+                        self.properties_changed.emit()
+
+                def on_delete(i=idx):
+                    if self._overlay:
+                        states = cfg.setdefault("states", [])
+                        if 0 <= i < len(states):
+                            states.pop(i)
+                        self._overlay.update()
+                        self.properties_changed.emit()
+                    rebuild_rows()
+
+                spin.valueChanged.connect(on_value)
+                color_btn.clicked.connect(on_color_click)
+                del_btn.clicked.connect(on_delete)
+
+        rebuild_rows()
+
+        add_btn = QPushButton("+ Add State")
+        add_btn.setFixedHeight(24)
+        add_btn.setStyleSheet("font-size: 10px;")
+
+        def on_add():
+            if not self._overlay:
+                return
+            states = cfg.setdefault("states", [])
+            next_val = max((s.get("value", 0) for s in states), default=-1) + 1
+            states.append({"value": next_val, "color": "#888888"})
+            self._overlay.update()
+            self.properties_changed.emit()
+            rebuild_rows()
+
+        add_btn.clicked.connect(on_add)
+        outer_v.addWidget(add_btn)
+
+        self._form.addRow(outer)
 
     # ── change handlers ────────────────────────────────────────────────────
 
@@ -789,6 +1095,7 @@ class DiagramEditorDialog(QDialog):
         scroll.setWidgetResizable(False)
         scroll.setAlignment(Qt.AlignCenter)
         scroll.setStyleSheet("QScrollArea { background: #111; }")
+        self._scroll = scroll
         splitter.addWidget(scroll)
 
         # Properties
@@ -803,6 +1110,7 @@ class DiagramEditorDialog(QDialog):
         self._canvas.item_selected.connect(self._on_item_selected)
         self._canvas.items_changed.connect(self._mark_dirty)
         self._canvas.items_changed.connect(self._sync_props)
+        self._canvas.zoom_changed.connect(self._update_zoom_ui)
 
         splitter.setStretchFactor(0, 0)
         splitter.setStretchFactor(1, 1)
@@ -810,6 +1118,11 @@ class DiagramEditorDialog(QDialog):
         splitter.setSizes([100, 860, 240])
 
         root.addWidget(splitter, 1)
+
+        # Debounce timer for dynamic canvas rescaling on window resize
+        self._resize_timer = QTimer(self)
+        self._resize_timer.setSingleShot(True)
+        self._resize_timer.timeout.connect(self._on_resize_timeout)
 
     def _make_toolbar(self) -> QWidget:
         bar = QWidget()
@@ -826,13 +1139,52 @@ class DiagramEditorDialog(QDialog):
             return b
 
         lay.addWidget(btn("Load Image…", self._load_image,
-                          "Load a PNG/JPG as the background diagram image"))
+                          "Load a PNG/JPG as the background diagram image\n"
+                          "(auto-scaled to fit; use +/− to zoom)"))
         lay.addWidget(btn("Clear Image",  self._clear_image,
                           "Remove the background image"))
         lay.addWidget(btn("Clear All",    self._clear_all,
                           "Remove all indicators, buttons, and text labels"))
         lay.addStretch()
 
+        # ── Zoom controls ──
+        zoom_out_btn = QPushButton("−")
+        zoom_out_btn.setFixedSize(32, 28)
+        zoom_out_btn.setStyleSheet("font-size: 16px; font-weight: bold;")
+        zoom_out_btn.setToolTip("Zoom out 10%  (Ctrl+Scroll)")
+        zoom_out_btn.clicked.connect(lambda: self._canvas.zoom_out())
+        lay.addWidget(zoom_out_btn)
+
+        self._zoom_lbl = QLabel("100%")
+        self._zoom_lbl.setFixedWidth(46)
+        self._zoom_lbl.setAlignment(Qt.AlignCenter)
+        self._zoom_lbl.setStyleSheet("color: #ccc; font-size: 11px;")
+        lay.addWidget(self._zoom_lbl)
+
+        # Reset button sits between % label and + button; always occupies space
+        # so that + never moves.  Styled invisible when zoom is already 100%.
+        self._reset_zoom_btn = QPushButton("Reset 100%")
+        self._reset_zoom_btn.setFixedSize(90, 28)
+        self._reset_zoom_btn.setToolTip("Reset to original image size (1:1 pixels)")
+        self._reset_zoom_btn.setEnabled(False)
+        self._reset_zoom_btn.setStyleSheet(
+            "QPushButton { background: transparent; color: transparent; border: none; }"
+        )
+        self._reset_zoom_btn.clicked.connect(lambda: self._canvas.set_zoom(1.0))
+        lay.addWidget(self._reset_zoom_btn)
+
+        zoom_in_btn = QPushButton("+")
+        zoom_in_btn.setFixedSize(32, 28)
+        zoom_in_btn.setStyleSheet("font-size: 16px; font-weight: bold;")
+        zoom_in_btn.setToolTip("Zoom in 10%  (Ctrl+Scroll)")
+        zoom_in_btn.clicked.connect(lambda: self._canvas.zoom_in())
+        lay.addWidget(zoom_in_btn)
+
+        self._img_size_lbl = QLabel("")
+        self._img_size_lbl.setStyleSheet("color: #555; font-size: 10px;")
+        lay.addWidget(self._img_size_lbl)
+
+        lay.addSpacing(8)
         self._dirty_lbl = QLabel("")
         self._dirty_lbl.setStyleSheet("color: #ffb300; font-size: 11px;")
         lay.addWidget(self._dirty_lbl)
@@ -870,6 +1222,7 @@ class DiagramEditorDialog(QDialog):
 
         for itype, label in [
             (ITEM_INDICATOR,  "Indicator"),
+            (ITEM_MULTISTATE, "Multi-State"),
             (ITEM_BUTTON,     "Button"),
             (ITEM_TEXT_LABEL, "Text"),
             (ITEM_NUMERIC,    "Numeric"),
@@ -899,7 +1252,8 @@ class DiagramEditorDialog(QDialog):
             full = os.path.join(self._project_root, rel)
             if os.path.isfile(full):
                 self._image_path = rel
-                self._canvas.load_image(full)
+                self._canvas.load_image(full, max_size=self._get_canvas_max_size())
+                self._update_zoom_ui()
 
         self._canvas.clear_overlays()
 
@@ -924,6 +1278,11 @@ class DiagramEditorDialog(QDialog):
             c["type"] = ITEM_NUMERIC
             self._canvas.add_overlay(NumericDisplayOverlay(c, self._canvas))
 
+        for ms in diagram.get("multistate_indicators", []):
+            c = copy.deepcopy(ms)
+            c["type"] = ITEM_MULTISTATE
+            self._canvas.add_overlay(MultiStateOverlay(c, self._canvas))
+
         self._dirty_lbl.setText("")
 
     def _save(self) -> None:
@@ -941,7 +1300,8 @@ class DiagramEditorDialog(QDialog):
         if self._image_path:
             d["image"] = self._image_path
 
-        indicators, buttons, text_labels, numeric_displays = [], [], [], []
+        indicators, buttons, text_labels, numeric_displays, multistate_indicators = \
+            [], [], [], [], []
         for ov in self._canvas.get_overlays():
             # Strip editor-only "_" keys and the "type" sentinel before saving
             c = {k: v for k, v in ov.cfg.items()
@@ -955,11 +1315,14 @@ class DiagramEditorDialog(QDialog):
                 text_labels.append(c)
             elif t == ITEM_NUMERIC:
                 numeric_displays.append(c)
+            elif t == ITEM_MULTISTATE:
+                multistate_indicators.append(c)
 
-        d["indicators"]       = indicators
-        d["buttons"]          = buttons
-        d["text_labels"]      = text_labels
-        d["numeric_displays"] = numeric_displays
+        d["indicators"]            = indicators
+        d["buttons"]               = buttons
+        d["text_labels"]           = text_labels
+        d["numeric_displays"]      = numeric_displays
+        d["multistate_indicators"] = multistate_indicators
 
         try:
             with open(self._config_path, "w", encoding="utf-8") as f:
@@ -973,6 +1336,35 @@ class DiagramEditorDialog(QDialog):
             QMessageBox.critical(self, "Save Error",
                                  f"Could not write config.json:\n{exc}")
 
+    # ── helpers ────────────────────────────────────────────────────────────
+
+    def _get_canvas_max_size(self) -> tuple:
+        """Available canvas area based on current dialog size minus chrome."""
+        avail_w = max(400, self.width()  - 100 - 240 - 30)  # palette + props + handles
+        avail_h = max(300, self.height() -  50 -  30)        # toolbar + margins
+        return (avail_w, avail_h)
+
+    def _update_zoom_ui(self) -> None:
+        pct = self._canvas.get_zoom_pct()
+        self._zoom_lbl.setText(f"{pct}%")
+        if pct != 100:
+            self._reset_zoom_btn.setEnabled(True)
+            self._reset_zoom_btn.setStyleSheet(
+                "QPushButton { background: #37474f; color: #ccc;"
+                " border: 1px solid #555; border-radius: 3px; font-size: 10px; }"
+                "QPushButton:hover { background: #546e7a; }"
+            )
+        else:
+            self._reset_zoom_btn.setEnabled(False)
+            self._reset_zoom_btn.setStyleSheet(
+                "QPushButton { background: transparent; color: transparent; border: none; }"
+            )
+        bg = self._canvas._bg_pixmap
+        if bg:
+            self._img_size_lbl.setText(f"({bg.width()}×{bg.height()} px)")
+        else:
+            self._img_size_lbl.setText("")
+
     # ── toolbar actions ────────────────────────────────────────────────────
 
     def _load_image(self) -> None:
@@ -982,12 +1374,15 @@ class DiagramEditorDialog(QDialog):
         )
         if not path:
             return
-        if self._canvas.load_image(path):
+        vp = self._scroll.viewport().size()
+        max_size = (vp.width() - 10, vp.height() - 10)
+        if self._canvas.load_image(path, max_size=max_size):
             try:
                 rel = os.path.relpath(path, self._project_root).replace("\\", "/")
             except ValueError:
                 rel = path
             self._image_path = rel
+            self._update_zoom_ui()
             self._mark_dirty()
         else:
             QMessageBox.warning(self, "Error", "Could not load the selected image.")
@@ -1025,6 +1420,24 @@ class DiagramEditorDialog(QDialog):
 
     def _mark_dirty(self) -> None:
         self._dirty_lbl.setText("Unsaved changes")
+
+    # ── dynamic resize ─────────────────────────────────────────────────────
+
+    def resizeEvent(self, event) -> None:
+        super().resizeEvent(event)
+        self._resize_timer.start(150)
+
+    def _on_resize_timeout(self) -> None:
+        if self._canvas._bg_pixmap:
+            vp = self._scroll.viewport().size()
+            max_size = (max(400, vp.width() - 10), max(300, vp.height() - 10))
+            self._canvas.rescale(max_size)
+            # zoom_changed signal already updates _update_zoom_ui via connection
+
+    def exec_(self) -> int:
+        """Show maximized before entering the event loop."""
+        self.showMaximized()
+        return super().exec_()
 
     # ── keyboard shortcuts ─────────────────────────────────────────────────
 

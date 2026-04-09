@@ -56,6 +56,7 @@ class DiagramView(QWidget):
         self._button_configs: List[dict] = diagram_cfg.get("buttons", [])
         self._text_labels: List[dict] = diagram_cfg.get("text_labels", [])
         self._numeric_displays: List[dict] = diagram_cfg.get("numeric_displays", [])
+        self._multistate_indicators: List[dict] = diagram_cfg.get("multistate_indicators", [])
 
         # tag name → current bool state
         self._tag_states: Dict[str, bool] = {}
@@ -173,6 +174,27 @@ class DiagramView(QWidget):
             r = size // 2
             x = ind.get("x", 0)
             y = ind.get("y", 0)
+            painter.drawEllipse(x - r, y - r, size, size)
+
+        for ms in self._multistate_indicators:
+            tag = ms.get("tag", "")
+            raw_val = self._tag_values.get(tag)
+            states = ms.get("states", [])
+            default_color = ms.get("default_color", "#444444")
+            # Find the matching state color, fall back to default
+            color_str = default_color
+            if raw_val is not None:
+                int_val = int(raw_val)
+                for s in states:
+                    if s.get("value") == int_val:
+                        color_str = s.get("color", default_color)
+                        break
+            painter.setBrush(QBrush(QColor(color_str)))
+            painter.setPen(Qt.NoPen)
+            size = ms.get("size", 20)
+            r = size // 2
+            x = ms.get("x", 0)
+            y = ms.get("y", 0)
             painter.drawEllipse(x - r, y - r, size, size)
 
         for txt in self._text_labels:

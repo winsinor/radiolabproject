@@ -127,8 +127,8 @@ class MainWindow(QMainWindow):
                 diag_scroll = QScrollArea()
                 diag_scroll.setWidgetResizable(False)
                 diag_scroll.setWidget(self._diagram_view)
-                diag_scroll.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
-                root_layout.addWidget(diag_scroll)
+                diag_scroll.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
+                root_layout.addWidget(diag_scroll, 1)
                 logger.info("DiagramView added to layout")
             except Exception as exc:
                 logger.error("Failed to create DiagramView: %s", exc)
@@ -142,7 +142,7 @@ class MainWindow(QMainWindow):
             write_callback=write_callback,
             project_root=project_root,
         )
-        root_layout.addWidget(self._plc_panel, 1)
+        root_layout.addWidget(self._plc_panel)
 
         # ---- Status bar ----
         self._status_bar = QStatusBar()
