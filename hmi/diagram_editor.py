@@ -29,6 +29,7 @@ import copy
 import json
 import logging
 import os
+import sys
 from typing import Dict, List, Optional
 
 from PyQt5.QtCore import QMimeData, QPoint, QRect, Qt, QTimer, pyqtSignal
@@ -1350,10 +1351,15 @@ class DiagramEditorDialog(QDialog):
             with open(self._config_path, "w", encoding="utf-8") as f:
                 json.dump(on_disk, f, indent=2)
             self._dirty_lbl.setText("")
-            QMessageBox.information(
-                self, "Saved",
-                "config.json updated.\nRestart the HMI to apply diagram changes.",
-            )
+            msg = QMessageBox(self)
+            msg.setWindowTitle("Saved")
+            msg.setText("config.json updated.")
+            msg.setInformativeText("Restart the HMI to apply diagram changes.")
+            msg.addButton(QMessageBox.Ok)
+            restart_btn = msg.addButton("Restart Now", QMessageBox.ActionRole)
+            msg.exec_()
+            if msg.clickedButton() is restart_btn:
+                self._restart_hmi()
         except Exception as exc:
             QMessageBox.critical(self, "Save Error",
                                  f"Could not write config.json:\n{exc}")
@@ -1455,6 +1461,11 @@ class DiagramEditorDialog(QDialog):
         self._canvas.add_overlay(new_ov)
         self._canvas._select(new_ov)
         self._mark_dirty()
+
+    def _restart_hmi(self) -> None:
+        """Close the dialog and replace the current process with a fresh instance."""
+        self.accept()
+        os.execv(sys.executable, [sys.executable] + sys.argv)
 
     def _mark_dirty(self) -> None:
         self._dirty_lbl.setText("Unsaved changes")
