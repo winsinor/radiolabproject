@@ -28,7 +28,6 @@ from PyQt5.QtWidgets import (
     QLCDNumber,
     QLineEdit,
     QPushButton,
-    QScrollArea,
     QSizePolicy,
     QSpinBox,
     QVBoxLayout,
@@ -85,12 +84,7 @@ class PLCPanel(QWidget):
             (self._build_strings_group, string_dicts),
         ]:
             if data:
-                group = build_fn(data)
-                col_scroll = QScrollArea()
-                col_scroll.setWidget(group)
-                col_scroll.setWidgetResizable(True)
-                col_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
-                columns.addWidget(col_scroll, 1)
+                columns.addWidget(build_fn(data), 1)
 
         outer.addLayout(columns)
 
@@ -198,7 +192,7 @@ class PLCPanel(QWidget):
 
             write_btn = QPushButton("Write")
             write_btn.setObjectName("write_btn")
-            write_btn.setFixedWidth(55)
+            write_btn.setFixedWidth(72)
             write_btn.clicked.connect(lambda checked, t=tag: self._write_dint(t))
 
             row.addWidget(name_label, 1)
@@ -241,7 +235,7 @@ class PLCPanel(QWidget):
 
             write_btn = QPushButton("Write")
             write_btn.setObjectName("write_btn")
-            write_btn.setFixedWidth(55)
+            write_btn.setFixedWidth(72)
             write_btn.clicked.connect(lambda checked, t=tag: self._write_string(t))
 
             row.addWidget(name_label, 1)
