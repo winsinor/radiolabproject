@@ -763,6 +763,7 @@ class DiagramEditorDialog(QDialog):
         self._image_path   = ""
 
         self.setWindowTitle("Diagram Editor")
+        self.setWindowFlags(self.windowFlags() & ~Qt.WindowContextHelpButtonHint)
         self.resize(1200, 800)
         self.setMinimumSize(900, 600)
 
