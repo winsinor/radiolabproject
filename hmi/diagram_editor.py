@@ -441,7 +441,7 @@ class EditorCanvas(QWidget):
     def dropEvent(self, event) -> None:
         if not event.mimeData().hasFormat(PALETTE_MIME):
             return
-        item_type = event.mimeData().data(PALETTE_MIME).decode()
+        item_type = bytes(event.mimeData().data(PALETTE_MIME)).decode()
         self._create_at(item_type, event.pos().x(), event.pos().y())
         event.acceptProposedAction()
 
