@@ -454,6 +454,7 @@ class EditorCanvas(QWidget):
     """
     item_selected = pyqtSignal(object)   # OverlayItem or None
     items_changed = pyqtSignal()
+    zoom_changed  = pyqtSignal()         # emitted whenever _scale changes
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -472,46 +473,57 @@ class EditorCanvas(QWidget):
         if px.isNull():
             return False
         self._bg_pixmap = px
+        iw, ih = px.width(), px.height()
         if max_size:
-            iw, ih = px.width(), px.height()
             mw, mh = max_size
-            scale = min(mw / iw, mh / ih, 1.0)   # never scale up
+            scale = min(mw / iw, mh / ih, 1.0)   # auto-fit: never upscale
         else:
             scale = 1.0
-        self._scale = scale
-        if scale < 1.0:
-            self._display_pixmap = px.scaled(
-                round(iw * scale), round(ih * scale),
-                Qt.KeepAspectRatio, Qt.SmoothTransformation,
-            )
-        else:
-            self._display_pixmap = px
-        self.setFixedSize(self._display_pixmap.size())
-        self.update()
+        self._apply_scale(scale)
         return True
 
     def get_scale(self) -> float:
         return self._scale
 
+    def get_zoom_pct(self) -> int:
+        return round(self._scale * 100)
+
+    def _apply_scale(self, scale: float) -> None:
+        """Internal: set _scale, rebuild display pixmap, refresh overlays, emit signal."""
+        self._scale = max(0.1, min(5.0, scale))
+        if self._bg_pixmap:
+            iw, ih = self._bg_pixmap.width(), self._bg_pixmap.height()
+            s = self._scale
+            self._display_pixmap = self._bg_pixmap.scaled(
+                max(1, round(iw * s)), max(1, round(ih * s)),
+                Qt.KeepAspectRatio, Qt.SmoothTransformation,
+            )
+            self.setFixedSize(self._display_pixmap.size())
+        for overlay in self._overlays:
+            overlay._refresh_geometry()
+        self.update()
+        self.zoom_changed.emit()
+
+    def set_zoom(self, scale: float) -> None:
+        """Explicitly set zoom to scale in [0.1, 5.0]."""
+        if self._bg_pixmap:
+            self._apply_scale(scale)
+
+    def zoom_in(self) -> None:
+        new_pct = min(500, round(self._scale * 100) + 10)
+        self.set_zoom(new_pct / 100)
+
+    def zoom_out(self) -> None:
+        new_pct = max(10, round(self._scale * 100) - 10)
+        self.set_zoom(new_pct / 100)
+
     def rescale(self, max_size: tuple) -> None:
-        """Recompute scale from _bg_pixmap, resize canvas, and refresh all overlays."""
+        """Auto-fit: recompute scale from _bg_pixmap to fill max_size (never upscale)."""
         if not self._bg_pixmap:
             return
         iw, ih = self._bg_pixmap.width(), self._bg_pixmap.height()
         mw, mh = max_size
-        scale = min(mw / iw, mh / ih, 1.0)
-        self._scale = scale
-        if scale < 1.0:
-            self._display_pixmap = self._bg_pixmap.scaled(
-                round(iw * scale), round(ih * scale),
-                Qt.KeepAspectRatio, Qt.SmoothTransformation,
-            )
-        else:
-            self._display_pixmap = self._bg_pixmap
-        self.setFixedSize(self._display_pixmap.size())
-        for overlay in self._overlays:
-            overlay._refresh_geometry()
-        self.update()
+        self._apply_scale(min(mw / iw, mh / ih, 1.0))
 
     def clear_image(self) -> None:
         self._bg_pixmap = None
@@ -521,6 +533,7 @@ class EditorCanvas(QWidget):
         self.setMaximumSize(16777215, 16777215)
         self.resize(400, 300)
         self.update()
+        self.zoom_changed.emit()
 
     # ── overlays ───────────────────────────────────────────────────────────
 
@@ -628,6 +641,17 @@ class EditorCanvas(QWidget):
                 self.rect(), Qt.AlignCenter,
                 "No background image\nLoad an image via the toolbar above",
             )
+
+    # ── Ctrl+scroll zoom ──────────────────────────────────────────────────
+
+    def wheelEvent(self, event) -> None:
+        if event.modifiers() & Qt.ControlModifier:
+            steps = event.angleDelta().y() / 120   # ±1 per notch
+            new_pct = max(10, min(500, round(self._scale * 100) + round(steps * 10)))
+            self.set_zoom(new_pct / 100)
+            event.accept()
+        else:
+            super().wheelEvent(event)
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -872,6 +896,7 @@ class DiagramEditorDialog(QDialog):
         self._canvas.item_selected.connect(self._on_item_selected)
         self._canvas.items_changed.connect(self._mark_dirty)
         self._canvas.items_changed.connect(self._sync_props)
+        self._canvas.zoom_changed.connect(self._update_zoom_ui)
 
         splitter.setStretchFactor(0, 0)
         splitter.setStretchFactor(1, 1)
@@ -901,18 +926,44 @@ class DiagramEditorDialog(QDialog):
 
         lay.addWidget(btn("Load Image…", self._load_image,
                           "Load a PNG/JPG as the background diagram image\n"
-                          "Suggested max: ~830×720 px at default window size\n"
-                          "(larger images are auto-scaled to fit)"))
+                          "(auto-scaled to fit; use +/− to zoom)"))
         lay.addWidget(btn("Clear Image",  self._clear_image,
                           "Remove the background image"))
         lay.addWidget(btn("Clear All",    self._clear_all,
                           "Remove all indicators, buttons, and text labels"))
         lay.addStretch()
 
-        self._scale_lbl = QLabel("")
-        self._scale_lbl.setStyleSheet("color: #888; font-size: 10px;")
-        lay.addWidget(self._scale_lbl)
+        # ── Zoom controls ──
+        zoom_out_btn = QPushButton("−")
+        zoom_out_btn.setFixedSize(28, 28)
+        zoom_out_btn.setToolTip("Zoom out 10%  (Ctrl+Scroll)")
+        zoom_out_btn.clicked.connect(lambda: self._canvas.zoom_out())
+        lay.addWidget(zoom_out_btn)
 
+        self._zoom_lbl = QLabel("100%")
+        self._zoom_lbl.setFixedWidth(46)
+        self._zoom_lbl.setAlignment(Qt.AlignCenter)
+        self._zoom_lbl.setStyleSheet("color: #ccc; font-size: 11px;")
+        lay.addWidget(self._zoom_lbl)
+
+        zoom_in_btn = QPushButton("+")
+        zoom_in_btn.setFixedSize(28, 28)
+        zoom_in_btn.setToolTip("Zoom in 10%  (Ctrl+Scroll)")
+        zoom_in_btn.clicked.connect(lambda: self._canvas.zoom_in())
+        lay.addWidget(zoom_in_btn)
+
+        self._reset_zoom_btn = QPushButton("Reset 100%")
+        self._reset_zoom_btn.setFixedHeight(28)
+        self._reset_zoom_btn.setToolTip("Reset to original image size (1:1 pixels)")
+        self._reset_zoom_btn.setVisible(False)
+        self._reset_zoom_btn.clicked.connect(lambda: self._canvas.set_zoom(1.0))
+        lay.addWidget(self._reset_zoom_btn)
+
+        self._img_size_lbl = QLabel("")
+        self._img_size_lbl.setStyleSheet("color: #555; font-size: 10px;")
+        lay.addWidget(self._img_size_lbl)
+
+        lay.addSpacing(8)
         self._dirty_lbl = QLabel("")
         self._dirty_lbl.setStyleSheet("color: #ffb300; font-size: 11px;")
         lay.addWidget(self._dirty_lbl)
@@ -980,7 +1031,7 @@ class DiagramEditorDialog(QDialog):
             if os.path.isfile(full):
                 self._image_path = rel
                 self._canvas.load_image(full, max_size=self._get_canvas_max_size())
-                self._update_scale_label()
+                self._update_zoom_ui()
 
         self._canvas.clear_overlays()
 
@@ -1062,17 +1113,15 @@ class DiagramEditorDialog(QDialog):
         avail_h = max(300, self.height() -  50 -  30)        # toolbar + margins
         return (avail_w, avail_h)
 
-    def _update_scale_label(self) -> None:
-        s = self._canvas.get_scale()
-        if s >= 1.0:
-            self._scale_lbl.setText("")
+    def _update_zoom_ui(self) -> None:
+        pct = self._canvas.get_zoom_pct()
+        self._zoom_lbl.setText(f"{pct}%")
+        self._reset_zoom_btn.setVisible(pct != 100)
+        bg = self._canvas._bg_pixmap
+        if bg:
+            self._img_size_lbl.setText(f"({bg.width()}×{bg.height()} px)")
         else:
-            bg = self._canvas._bg_pixmap
-            orig = f"{bg.width()}×{bg.height()}" if bg else "?"
-            self._scale_lbl.setText(
-                f"Display: {round(s * 100)}%  (original {orig} px — "
-                f"coords saved as original pixels)"
-            )
+            self._img_size_lbl.setText("")
 
     # ── toolbar actions ────────────────────────────────────────────────────
 
@@ -1091,7 +1140,7 @@ class DiagramEditorDialog(QDialog):
             except ValueError:
                 rel = path
             self._image_path = rel
-            self._update_scale_label()
+            self._update_zoom_ui()
             self._mark_dirty()
         else:
             QMessageBox.warning(self, "Error", "Could not load the selected image.")
@@ -1141,7 +1190,12 @@ class DiagramEditorDialog(QDialog):
             vp = self._scroll.viewport().size()
             max_size = (max(400, vp.width() - 10), max(300, vp.height() - 10))
             self._canvas.rescale(max_size)
-            self._update_scale_label()
+            # zoom_changed signal already updates _update_zoom_ui via connection
+
+    def exec_(self) -> int:
+        """Show maximized before entering the event loop."""
+        self.showMaximized()
+        return super().exec_()
 
     # ── keyboard shortcuts ─────────────────────────────────────────────────
 
