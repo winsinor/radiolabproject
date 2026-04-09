@@ -49,6 +49,7 @@ logger = logging.getLogger("hmi.diagram_editor")
 ITEM_INDICATOR  = "indicator"
 ITEM_BUTTON     = "button"
 ITEM_TEXT_LABEL = "text_label"
+ITEM_NUMERIC    = "numeric_display"
 PALETTE_MIME    = "application/x-diagram-palette"
 
 # Editor-only "_" prefixed keys are stripped when writing to config.json
@@ -79,6 +80,16 @@ _DEFAULT_TEXT: dict = {
     "font_size": 12,
     "bold": False,
     "color": "#ffffff",
+}
+_DEFAULT_NUMERIC: dict = {
+    "type": ITEM_NUMERIC,
+    "tag": "",
+    "x": 100, "y": 100,
+    "width": 140, "height": 52,
+    "font_size": 18,
+    "label": "",
+    "color": "#00bcd4",
+    "bg_color": "#0a0a1a",
 }
 
 
@@ -263,6 +274,58 @@ class TextLabelOverlay(OverlayItem):
         self._paint_selection_border(painter)
 
 
+class NumericDisplayOverlay(OverlayItem):
+    """Read-only display box that shows a live numeric tag value."""
+    _PAD = 5
+
+    def __init__(self, cfg: dict, parent: QWidget):
+        super().__init__(cfg, parent)
+        self._refresh_geometry()
+
+    def _sync_pos_to_cfg(self) -> None:
+        self.cfg["x"] = self.x()
+        self.cfg["y"] = self.y()
+
+    def _refresh_geometry(self) -> None:
+        self.resize(self.cfg.get("width", 140), self.cfg.get("height", 52))
+        self.move(self.cfg.get("x", 0), self.cfg.get("y", 0))
+
+    def paintEvent(self, _event) -> None:
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.Antialiasing)
+        fg = QColor(self.cfg.get("color", "#00bcd4"))
+        bg = QColor(self.cfg.get("bg_color", "#0a0a1a"))
+        w, h = self.width(), self.height()
+
+        # Background + border
+        painter.setBrush(QBrush(bg))
+        painter.setPen(QPen(fg, 1))
+        painter.drawRoundedRect(1, 1, w - 2, h - 2, 4, 4)
+
+        label = self.cfg.get("label", "")
+        val_rect = QRect(self._PAD, 0, w - self._PAD * 2, h)
+
+        if label:
+            # Small label line at top
+            lf = QFont()
+            lf.setPointSize(max(7, self.cfg.get("font_size", 18) - 7))
+            painter.setFont(lf)
+            label_h = painter.fontMetrics().height() + 2
+            painter.setPen(fg.lighter(150))
+            painter.drawText(QRect(self._PAD, 3, w - self._PAD * 2, label_h),
+                             Qt.AlignLeft | Qt.AlignTop, label)
+            val_rect = QRect(self._PAD, 3 + label_h, w - self._PAD * 2, h - label_h - 6)
+
+        # Value (shows "—" in editor since no live data)
+        vf = QFont()
+        vf.setPointSize(self.cfg.get("font_size", 18))
+        vf.setBold(True)
+        painter.setFont(vf)
+        painter.setPen(fg)
+        painter.drawText(val_rect, Qt.AlignCenter, "—")
+        self._paint_selection_border(painter)
+
+
 # ─────────────────────────────────────────────────────────────────────────────
 # Palette
 # ─────────────────────────────────────────────────────────────────────────────
@@ -300,6 +363,16 @@ class _PaletteIcon(QWidget):
             f.setBold(True)
             p.setFont(f)
             p.drawText(self.rect(), Qt.AlignCenter, "T")
+        elif self._type == ITEM_NUMERIC:
+            p.setBrush(QBrush(QColor("#0a0a1a")))
+            p.setPen(QPen(QColor("#00bcd4"), 1))
+            p.drawRoundedRect(4, h // 4, w - 8, h // 2, 3, 3)
+            p.setPen(QColor("#00bcd4"))
+            f = QFont()
+            f.setPointSize(9)
+            f.setBold(True)
+            p.setFont(f)
+            p.drawText(QRect(4, h // 4, w - 8, h // 2), Qt.AlignCenter, "123")
 
 
 class PaletteItemWidget(QFrame):
@@ -459,6 +532,11 @@ class EditorCanvas(QWidget):
             cfg = copy.deepcopy(_DEFAULT_TEXT)
             cfg["x"], cfg["y"] = x, y
             overlay = TextLabelOverlay(cfg, self)
+        elif item_type == ITEM_NUMERIC:
+            cfg = copy.deepcopy(_DEFAULT_NUMERIC)
+            cfg["x"] = x - cfg["width"]  // 2
+            cfg["y"] = y - cfg["height"] // 2
+            overlay = NumericDisplayOverlay(cfg, self)
         else:
             return
         self.add_overlay(overlay)
@@ -564,6 +642,17 @@ class PropertiesPanel(QWidget):
             self._row_int("y",         "Y:",           cfg.get("y",    0))
             self._row_int("font_size", "Font Size:",   cfg.get("font_size", 12))
             self._row_color("color",   "Color:",       cfg.get("color", "#ffffff"))
+
+        elif t == ITEM_NUMERIC:
+            self._row_str("tag",       "Tag:",         cfg.get("tag",   ""))
+            self._row_str("label",     "Label:",       cfg.get("label", ""))
+            self._row_int("x",         "X:",           cfg.get("x",    0))
+            self._row_int("y",         "Y:",           cfg.get("y",    0))
+            self._row_int("width",     "Width:",       cfg.get("width",  140))
+            self._row_int("height",    "Height:",      cfg.get("height",  52))
+            self._row_int("font_size", "Font Size:",   cfg.get("font_size", 18))
+            self._row_color("color",   "Color:",       cfg.get("color",    "#00bcd4"))
+            self._row_color("bg_color","Background:",  cfg.get("bg_color", "#0a0a1a"))
 
     def sync_from_overlay(self) -> None:
         """Update numeric/text field values from overlay.cfg (e.g. after drag)."""
@@ -782,6 +871,7 @@ class DiagramEditorDialog(QDialog):
             (ITEM_INDICATOR,  "Indicator"),
             (ITEM_BUTTON,     "Button"),
             (ITEM_TEXT_LABEL, "Text"),
+            (ITEM_NUMERIC,    "Numeric"),
         ]:
             lay.addWidget(PaletteItemWidget(itype, label))
         lay.addStretch()
@@ -828,6 +918,11 @@ class DiagramEditorDialog(QDialog):
             c["type"] = ITEM_TEXT_LABEL
             self._canvas.add_overlay(TextLabelOverlay(c, self._canvas))
 
+        for n in diagram.get("numeric_displays", []):
+            c = copy.deepcopy(n)
+            c["type"] = ITEM_NUMERIC
+            self._canvas.add_overlay(NumericDisplayOverlay(c, self._canvas))
+
         self._dirty_lbl.setText("")
 
     def _save(self) -> None:
@@ -845,7 +940,7 @@ class DiagramEditorDialog(QDialog):
         if self._image_path:
             d["image"] = self._image_path
 
-        indicators, buttons, text_labels = [], [], []
+        indicators, buttons, text_labels, numeric_displays = [], [], [], []
         for ov in self._canvas.get_overlays():
             # Strip editor-only "_" keys and the "type" sentinel before saving
             c = {k: v for k, v in ov.cfg.items()
@@ -857,10 +952,13 @@ class DiagramEditorDialog(QDialog):
                 buttons.append(c)
             elif t == ITEM_TEXT_LABEL:
                 text_labels.append(c)
+            elif t == ITEM_NUMERIC:
+                numeric_displays.append(c)
 
-        d["indicators"]  = indicators
-        d["buttons"]     = buttons
-        d["text_labels"] = text_labels
+        d["indicators"]       = indicators
+        d["buttons"]          = buttons
+        d["text_labels"]      = text_labels
+        d["numeric_displays"] = numeric_displays
 
         try:
             with open(self._config_path, "w", encoding="utf-8") as f:
