@@ -31,7 +31,7 @@ import os
 from typing import Any, Callable, Dict, List, Optional
 
 from PyQt5.QtCore import Qt, QRect
-from PyQt5.QtGui import QBrush, QColor, QFont, QFontMetrics, QPainter, QPixmap
+from PyQt5.QtGui import QBrush, QColor, QFont, QFontMetrics, QPainter, QPen, QPixmap
 from PyQt5.QtWidgets import QPushButton, QWidget
 
 logger = logging.getLogger("hmi.diagram_view")
@@ -55,9 +55,12 @@ class DiagramView(QWidget):
         self._indicators: List[dict] = diagram_cfg.get("indicators", [])
         self._button_configs: List[dict] = diagram_cfg.get("buttons", [])
         self._text_labels: List[dict] = diagram_cfg.get("text_labels", [])
+        self._numeric_displays: List[dict] = diagram_cfg.get("numeric_displays", [])
 
         # tag name → current bool state
         self._tag_states: Dict[str, bool] = {}
+        # tag name → raw value (for numeric displays)
+        self._tag_values: Dict[str, Any] = {}
 
         # write_tag → (QPushButton, config_dict)
         self._buttons: Dict[str, tuple] = {}
@@ -130,9 +133,12 @@ class DiagramView(QWidget):
     # ------------------------------------------------------------------
 
     def update_tags(self, tag_values: Dict[str, Any]) -> None:
-        """Refresh indicator colors and button appearance from latest PLC values."""
+        """Refresh indicator colors, button appearance, and numeric displays."""
         self._tag_states.update(
             {k: bool(v) for k, v in tag_values.items() if v is not None}
+        )
+        self._tag_values.update(
+            {k: v for k, v in tag_values.items() if v is not None}
         )
 
         for write_tag, (btn, cfg) in self._buttons.items():
@@ -184,6 +190,41 @@ class DiagramView(QWidget):
             w = fm.horizontalAdvance(text) + 10
             h = fm.height() + 4
             painter.drawText(QRect(x, y, w, h), Qt.AlignLeft | Qt.AlignVCenter, text)
+
+        PAD = 5
+        for nd in self._numeric_displays:
+            tag = nd.get("tag", "")
+            raw = self._tag_values.get(tag)
+            val_text = "—" if raw is None else str(raw)
+            x = nd.get("x", 0)
+            y = nd.get("y", 0)
+            w = nd.get("width", 140)
+            h = nd.get("height", 52)
+            fg = QColor(nd.get("color",    "#00bcd4"))
+            bg = QColor(nd.get("bg_color", "#0a0a1a"))
+
+            painter.setBrush(QBrush(bg))
+            painter.setPen(QPen(fg, 1))
+            painter.drawRoundedRect(x, y, w, h, 4, 4)
+
+            label = nd.get("label", "")
+            val_rect = QRect(x + PAD, y, w - PAD * 2, h)
+            if label:
+                lf = QFont()
+                lf.setPointSize(max(7, nd.get("font_size", 18) - 7))
+                painter.setFont(lf)
+                label_h = painter.fontMetrics().height() + 2
+                painter.setPen(fg.lighter(150))
+                painter.drawText(QRect(x + PAD, y + 3, w - PAD * 2, label_h),
+                                 Qt.AlignLeft | Qt.AlignTop, label)
+                val_rect = QRect(x + PAD, y + 3 + label_h, w - PAD * 2, h - label_h - 6)
+
+            vf = QFont()
+            vf.setPointSize(nd.get("font_size", 18))
+            vf.setBold(True)
+            painter.setFont(vf)
+            painter.setPen(fg)
+            painter.drawText(val_rect, Qt.AlignCenter, val_text)
 
     # ------------------------------------------------------------------
     # Button click handler

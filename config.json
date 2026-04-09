@@ -32,7 +32,7 @@
     "max_connections": 10
   },
   "hmi": {
-    "fullscreen": true,
+    "fullscreen": false,
     "title": "Machine HMI",
     "poll_display_interval_ms": 500,
     "theme": {

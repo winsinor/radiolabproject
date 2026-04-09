@@ -116,17 +116,22 @@ def main() -> None:
     # Collect all diagram state/write tags so the poller reads them too
     diagram_cfg = hmi_cfg.get("diagram", {})
     if diagram_cfg.get("enabled", False):
-        extra_tags = set()
+        extra_bits = set()
         for ind in diagram_cfg.get("indicators", []):
-            extra_tags.add(ind.get("tag", ""))
+            extra_bits.add(ind.get("tag", ""))
         for btn in diagram_cfg.get("buttons", []):
-            extra_tags.add(btn.get("write_tag", ""))
-            extra_tags.add(btn.get("state_tag", ""))
-        extra_tags.discard("")
-        # Add any diagram-only tags as bit reads
-        for t in extra_tags:
+            extra_bits.add(btn.get("write_tag", ""))
+            extra_bits.add(btn.get("state_tag", ""))
+        extra_bits.discard("")
+        for t in extra_bits:
             if t not in bit_names:
                 bit_names.append(t)
+
+        # Numeric display tags are integer reads
+        for nd in diagram_cfg.get("numeric_displays", []):
+            t = nd.get("tag", "")
+            if t and t not in dint_names:
+                dint_names.append(t)
 
     # ------------------------------------------------------------------
     # 1. FTP server
