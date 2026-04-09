@@ -99,8 +99,8 @@ _DEFAULT_MULTISTATE: dict = {
     "size": 30,
     "states": [
         {"value": 0, "color": "#b71c1c"},
-        {"value": 1, "color": "#00e676"},
-        {"value": 2, "color": "#ffb300"},
+        {"value": 1, "color": "#ffb300"},
+        {"value": 2, "color": "#00e676"},
     ],
     "default_color": "#444444",
 }
