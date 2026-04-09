@@ -935,7 +935,8 @@ class DiagramEditorDialog(QDialog):
 
         # ── Zoom controls ──
         zoom_out_btn = QPushButton("−")
-        zoom_out_btn.setFixedSize(28, 28)
+        zoom_out_btn.setFixedSize(32, 28)
+        zoom_out_btn.setStyleSheet("font-size: 16px; font-weight: bold;")
         zoom_out_btn.setToolTip("Zoom out 10%  (Ctrl+Scroll)")
         zoom_out_btn.clicked.connect(lambda: self._canvas.zoom_out())
         lay.addWidget(zoom_out_btn)
@@ -946,18 +947,24 @@ class DiagramEditorDialog(QDialog):
         self._zoom_lbl.setStyleSheet("color: #ccc; font-size: 11px;")
         lay.addWidget(self._zoom_lbl)
 
+        # Reset button sits between % label and + button; always occupies space
+        # so that + never moves.  Styled invisible when zoom is already 100%.
+        self._reset_zoom_btn = QPushButton("Reset 100%")
+        self._reset_zoom_btn.setFixedSize(90, 28)
+        self._reset_zoom_btn.setToolTip("Reset to original image size (1:1 pixels)")
+        self._reset_zoom_btn.setEnabled(False)
+        self._reset_zoom_btn.setStyleSheet(
+            "QPushButton { background: transparent; color: transparent; border: none; }"
+        )
+        self._reset_zoom_btn.clicked.connect(lambda: self._canvas.set_zoom(1.0))
+        lay.addWidget(self._reset_zoom_btn)
+
         zoom_in_btn = QPushButton("+")
-        zoom_in_btn.setFixedSize(28, 28)
+        zoom_in_btn.setFixedSize(32, 28)
+        zoom_in_btn.setStyleSheet("font-size: 16px; font-weight: bold;")
         zoom_in_btn.setToolTip("Zoom in 10%  (Ctrl+Scroll)")
         zoom_in_btn.clicked.connect(lambda: self._canvas.zoom_in())
         lay.addWidget(zoom_in_btn)
-
-        self._reset_zoom_btn = QPushButton("Reset 100%")
-        self._reset_zoom_btn.setFixedHeight(28)
-        self._reset_zoom_btn.setToolTip("Reset to original image size (1:1 pixels)")
-        self._reset_zoom_btn.setVisible(False)
-        self._reset_zoom_btn.clicked.connect(lambda: self._canvas.set_zoom(1.0))
-        lay.addWidget(self._reset_zoom_btn)
 
         self._img_size_lbl = QLabel("")
         self._img_size_lbl.setStyleSheet("color: #555; font-size: 10px;")
@@ -1116,7 +1123,18 @@ class DiagramEditorDialog(QDialog):
     def _update_zoom_ui(self) -> None:
         pct = self._canvas.get_zoom_pct()
         self._zoom_lbl.setText(f"{pct}%")
-        self._reset_zoom_btn.setVisible(pct != 100)
+        if pct != 100:
+            self._reset_zoom_btn.setEnabled(True)
+            self._reset_zoom_btn.setStyleSheet(
+                "QPushButton { background: #37474f; color: #ccc;"
+                " border: 1px solid #555; border-radius: 3px; font-size: 10px; }"
+                "QPushButton:hover { background: #546e7a; }"
+            )
+        else:
+            self._reset_zoom_btn.setEnabled(False)
+            self._reset_zoom_btn.setStyleSheet(
+                "QPushButton { background: transparent; color: transparent; border: none; }"
+            )
         bg = self._canvas._bg_pixmap
         if bg:
             self._img_size_lbl.setText(f"({bg.width()}×{bg.height()} px)")
