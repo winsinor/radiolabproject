@@ -1170,22 +1170,8 @@ class DiagramEditorDialog(QDialog):
                           "Remove all indicators, buttons, and text labels"))
         lay.addStretch()
 
-        # ── Zoom controls ──
-        zoom_out_btn = QPushButton("−")
-        zoom_out_btn.setFixedSize(32, 28)
-        zoom_out_btn.setStyleSheet("font-size: 16px; font-weight: bold;")
-        zoom_out_btn.setToolTip("Zoom out 10%  (Ctrl+Scroll)")
-        zoom_out_btn.clicked.connect(lambda: self._canvas.zoom_out())
-        lay.addWidget(zoom_out_btn)
-
-        self._zoom_lbl = QLabel("100%")
-        self._zoom_lbl.setFixedWidth(46)
-        self._zoom_lbl.setAlignment(Qt.AlignCenter)
-        self._zoom_lbl.setStyleSheet("color: #ccc; font-size: 11px;")
-        lay.addWidget(self._zoom_lbl)
-
-        # Reset button sits between % label and + button; always occupies space
-        # so that + never moves.  Styled invisible when zoom is already 100%.
+        # ── Zoom controls: [Reset 100%] [−] [50%] [+] ──
+        # Reset sits to the left of −; always occupies fixed space so − never moves.
         self._reset_zoom_btn = QPushButton("Reset 100%")
         self._reset_zoom_btn.setFixedSize(90, 28)
         self._reset_zoom_btn.setToolTip("Reset to original image size (1:1 pixels)")
@@ -1196,9 +1182,26 @@ class DiagramEditorDialog(QDialog):
         self._reset_zoom_btn.clicked.connect(lambda: self._canvas.set_zoom(1.0))
         lay.addWidget(self._reset_zoom_btn)
 
+        zoom_out_btn = QPushButton("−")
+        zoom_out_btn.setFixedSize(32, 28)
+        zoom_out_btn.setStyleSheet(
+            "QPushButton { font-size: 16px; font-weight: bold; padding: 0px; }"
+        )
+        zoom_out_btn.setToolTip("Zoom out 10%  (Ctrl+Scroll)")
+        zoom_out_btn.clicked.connect(lambda: self._canvas.zoom_out())
+        lay.addWidget(zoom_out_btn)
+
+        self._zoom_lbl = QLabel("100%")
+        self._zoom_lbl.setFixedWidth(46)
+        self._zoom_lbl.setAlignment(Qt.AlignCenter)
+        self._zoom_lbl.setStyleSheet("color: #ccc; font-size: 11px;")
+        lay.addWidget(self._zoom_lbl)
+
         zoom_in_btn = QPushButton("+")
         zoom_in_btn.setFixedSize(32, 28)
-        zoom_in_btn.setStyleSheet("font-size: 16px; font-weight: bold;")
+        zoom_in_btn.setStyleSheet(
+            "QPushButton { font-size: 16px; font-weight: bold; padding: 0px; }"
+        )
         zoom_in_btn.setToolTip("Zoom in 10%  (Ctrl+Scroll)")
         zoom_in_btn.clicked.connect(lambda: self._canvas.zoom_in())
         lay.addWidget(zoom_in_btn)
