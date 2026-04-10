@@ -166,21 +166,23 @@ def main() -> None:
         max_photos=photo_cfg.get("max_photos_displayed", 200),
     )
 
-    ftp_server = FTPServer(
-        root_directory=ftp_cfg["root_directory"],
-        port=ftp_cfg.get("port", 21),
-        passive_ports=tuple(ftp_cfg.get("passive_ports", [60000, 60100])),
-        max_connections=ftp_cfg.get("max_connections", 10),
-        on_file_received=None,  # wired after window exists
-    )
-    try:
-        ftp_server.start()
-    except OSError:
-        # Port already in use — logged in detail by FTPServer.start().
-        # The HMI can still run for PLC monitoring; cameras just won't upload
-        # until the port conflict is resolved and the HMI is restarted.
-        logger.warning("FTP server could not start — HMI continuing without FTP.")
-        ftp_server = None
+    ftp_server = None
+    if ftp_cfg.get("enabled", True):
+        ftp_server = FTPServer(
+            root_directory=ftp_cfg["root_directory"],
+            port=ftp_cfg.get("port", 21),
+            passive_ports=tuple(ftp_cfg.get("passive_ports", [60000, 60100])),
+            max_connections=ftp_cfg.get("max_connections", 10),
+            on_file_received=None,  # wired after window exists
+        )
+        try:
+            ftp_server.start()
+        except OSError:
+            # Port already in use — logged in detail by FTPServer.start().
+            # The HMI can still run for PLC monitoring; cameras just won't upload
+            # until the port conflict is resolved and the HMI is restarted.
+            logger.warning("FTP server could not start — HMI continuing without FTP.")
+            ftp_server = None
 
     # ------------------------------------------------------------------
     # 2. Qt application

@@ -26,6 +26,7 @@
     }
   },
   "ftp": {
+    "enabled": false,
     "port": 21,
     "root_directory": "C:\\FTPRoot",
     "passive_ports": [60000, 60100],
