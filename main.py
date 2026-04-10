@@ -139,6 +139,24 @@ def main() -> None:
             if t and t not in dint_names:
                 dint_names.append(t)
 
+        # Numeric input display tags (DINT reads)
+        for ni in diagram_cfg.get("numeric_inputs", []):
+            t = ni.get("display_tag", "")
+            if t and t not in dint_names:
+                dint_names.append(t)
+
+        # String displays (STRING reads)
+        for sd in diagram_cfg.get("string_displays", []):
+            t = sd.get("tag", "")
+            if t and t not in string_names:
+                string_names.append(t)
+
+        # String input display tags (STRING reads)
+        for si in diagram_cfg.get("string_inputs", []):
+            t = si.get("display_tag", "")
+            if t and t not in string_names:
+                string_names.append(t)
+
     # ------------------------------------------------------------------
     # 1. FTP server
     # ------------------------------------------------------------------
