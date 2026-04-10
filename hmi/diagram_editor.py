@@ -29,6 +29,9 @@ import copy
 import json
 import logging
 import os
+import shutil
+import sys
+from datetime import datetime
 from typing import Dict, List, Optional
 
 from PyQt5.QtCore import QMimeData, QPoint, QRect, Qt, QTimer, pyqtSignal
@@ -99,8 +102,8 @@ _DEFAULT_MULTISTATE: dict = {
     "size": 30,
     "states": [
         {"value": 0, "color": "#b71c1c"},
-        {"value": 1, "color": "#00e676"},
-        {"value": 2, "color": "#ffb300"},
+        {"value": 1, "color": "#ffb300"},
+        {"value": 2, "color": "#00e676"},
     ],
     "default_color": "#444444",
 }
@@ -784,6 +787,19 @@ class PropertiesPanel(QWidget):
         )
         self.delete_btn.hide()
         root.addWidget(self.delete_btn)
+
+        self.convert_btn = QPushButton("→ Switch to Multi-State")
+        self.convert_btn.setStyleSheet(
+            "QPushButton { background: #1565c0; color: #fff; border-radius: 4px;"
+            " padding: 4px; }"
+            "QPushButton:hover { background: #1976d2; }"
+        )
+        self.convert_btn.setToolTip(
+            "Replace this indicator with a Multi-State indicator,\n"
+            "keeping the same tag, position, and size."
+        )
+        self.convert_btn.hide()
+        root.addWidget(self.convert_btn)
         root.addStretch()
 
         self._show_placeholder()
@@ -797,6 +813,7 @@ class PropertiesPanel(QWidget):
         if overlay is None:
             self._show_placeholder()
             self.delete_btn.hide()
+            self.convert_btn.hide()
             return
 
         self.delete_btn.show()
@@ -808,6 +825,7 @@ class PropertiesPanel(QWidget):
             self._row_int("x",        "X:",           cfg.get("x",    0))
             self._row_int("y",        "Y:",           cfg.get("y",    0))
             self._row_int("size",     "Size (px):",   cfg.get("size", 20))
+            self.convert_btn.show()
 
         elif t == ITEM_BUTTON:
             self._row_str("label",      "Label:",       cfg.get("label",     "Button"))
@@ -847,6 +865,10 @@ class PropertiesPanel(QWidget):
             self._row_int("size",          "Size (px):",    cfg.get("size", 30))
             self._row_color("default_color","Default Color:",cfg.get("default_color","#444444"))
             self._row_states(cfg)
+            self.convert_btn.hide()
+
+        else:
+            self.convert_btn.hide()
 
     def sync_from_overlay(self) -> None:
         """Update numeric/text field values from overlay.cfg (e.g. after drag)."""
@@ -966,7 +988,7 @@ class PropertiesPanel(QWidget):
                         self._overlay.update()
                         self.properties_changed.emit()
 
-                def on_color_click(i=idx, b=color_btn):
+                def on_color_click(i, b):
                     if not self._overlay:
                         return
                     states = cfg.setdefault("states", [])
@@ -983,7 +1005,7 @@ class PropertiesPanel(QWidget):
                         self._overlay.update()
                         self.properties_changed.emit()
 
-                def on_delete(i=idx):
+                def on_delete(i):
                     if self._overlay:
                         states = cfg.setdefault("states", [])
                         if 0 <= i < len(states):
@@ -993,8 +1015,10 @@ class PropertiesPanel(QWidget):
                     rebuild_rows()
 
                 spin.valueChanged.connect(on_value)
-                color_btn.clicked.connect(on_color_click)
-                del_btn.clicked.connect(on_delete)
+                # clicked emits a 'checked' bool — use lambdas to discard it
+                # so the captured index is not overwritten by False (= 0)
+                color_btn.clicked.connect(lambda _, i=idx, b=color_btn: on_color_click(i, b))
+                del_btn.clicked.connect(lambda _, i=idx: on_delete(i))
 
         rebuild_rows()
 
@@ -1102,6 +1126,7 @@ class DiagramEditorDialog(QDialog):
         self._props = PropertiesPanel()
         self._props.properties_changed.connect(self._mark_dirty)
         self._props.delete_btn.clicked.connect(self._delete_selected)
+        self._props.convert_btn.clicked.connect(self._convert_indicator_to_multistate)
         self._props.setMinimumWidth(200)
         self._props.setMaximumWidth(280)
         splitter.addWidget(self._props)
@@ -1147,22 +1172,8 @@ class DiagramEditorDialog(QDialog):
                           "Remove all indicators, buttons, and text labels"))
         lay.addStretch()
 
-        # ── Zoom controls ──
-        zoom_out_btn = QPushButton("−")
-        zoom_out_btn.setFixedSize(32, 28)
-        zoom_out_btn.setStyleSheet("font-size: 16px; font-weight: bold;")
-        zoom_out_btn.setToolTip("Zoom out 10%  (Ctrl+Scroll)")
-        zoom_out_btn.clicked.connect(lambda: self._canvas.zoom_out())
-        lay.addWidget(zoom_out_btn)
-
-        self._zoom_lbl = QLabel("100%")
-        self._zoom_lbl.setFixedWidth(46)
-        self._zoom_lbl.setAlignment(Qt.AlignCenter)
-        self._zoom_lbl.setStyleSheet("color: #ccc; font-size: 11px;")
-        lay.addWidget(self._zoom_lbl)
-
-        # Reset button sits between % label and + button; always occupies space
-        # so that + never moves.  Styled invisible when zoom is already 100%.
+        # ── Zoom controls: [Reset 100%] [−] [50%] [+] ──
+        # Reset sits to the left of −; always occupies fixed space so − never moves.
         self._reset_zoom_btn = QPushButton("Reset 100%")
         self._reset_zoom_btn.setFixedSize(90, 28)
         self._reset_zoom_btn.setToolTip("Reset to original image size (1:1 pixels)")
@@ -1173,9 +1184,26 @@ class DiagramEditorDialog(QDialog):
         self._reset_zoom_btn.clicked.connect(lambda: self._canvas.set_zoom(1.0))
         lay.addWidget(self._reset_zoom_btn)
 
+        zoom_out_btn = QPushButton("−")
+        zoom_out_btn.setFixedSize(32, 28)
+        zoom_out_btn.setStyleSheet(
+            "QPushButton { font-size: 16px; font-weight: bold; padding: 0px; }"
+        )
+        zoom_out_btn.setToolTip("Zoom out 10%  (Ctrl+Scroll)")
+        zoom_out_btn.clicked.connect(lambda: self._canvas.zoom_out())
+        lay.addWidget(zoom_out_btn)
+
+        self._zoom_lbl = QLabel("100%")
+        self._zoom_lbl.setFixedWidth(46)
+        self._zoom_lbl.setAlignment(Qt.AlignCenter)
+        self._zoom_lbl.setStyleSheet("color: #ccc; font-size: 11px;")
+        lay.addWidget(self._zoom_lbl)
+
         zoom_in_btn = QPushButton("+")
         zoom_in_btn.setFixedSize(32, 28)
-        zoom_in_btn.setStyleSheet("font-size: 16px; font-weight: bold;")
+        zoom_in_btn.setStyleSheet(
+            "QPushButton { font-size: 16px; font-weight: bold; padding: 0px; }"
+        )
         zoom_in_btn.setToolTip("Zoom in 10%  (Ctrl+Scroll)")
         zoom_in_btn.clicked.connect(lambda: self._canvas.zoom_in())
         lay.addWidget(zoom_in_btn)
@@ -1195,6 +1223,15 @@ class DiagramEditorDialog(QDialog):
         self._enable_btn.setToolTip("Toggle diagram enabled flag in config.json")
         self._enable_btn.toggled.connect(self._on_enable_toggled)
         lay.addWidget(self._enable_btn)
+
+        load_backup_btn = btn("Load Backup…", self._load_backup,
+                              "Restore config.json from a previous backup")
+        load_backup_btn.setStyleSheet(
+            "QPushButton { background: #37474f; color: #ccc;"
+            " border-radius: 4px; padding: 4px 12px; }"
+            "QPushButton:hover { background: #546e7a; }"
+        )
+        lay.addWidget(load_backup_btn)
 
         save_btn = btn("Save to config.json", self._save,
                        "Write layout to config.json (restart HMI to apply)")
@@ -1285,6 +1322,20 @@ class DiagramEditorDialog(QDialog):
 
         self._dirty_lbl.setText("")
 
+    def _write_backup(self) -> None:
+        """Copy the current config.json to backups/ with a timestamp suffix."""
+        if not os.path.isfile(self._config_path):
+            return
+        backup_dir = os.path.join(self._project_root, "backups")
+        os.makedirs(backup_dir, exist_ok=True)
+        ts = datetime.now().strftime("%Y-%m-%d_%H-%M-%S")
+        dest = os.path.join(backup_dir, f"config_{ts}.json")
+        try:
+            shutil.copy2(self._config_path, dest)
+            logger.info("Config backup written: %s", dest)
+        except Exception as exc:
+            logger.warning("Could not write config backup: %s", exc)
+
     def _save(self) -> None:
         try:
             with open(self._config_path, "r", encoding="utf-8") as f:
@@ -1293,6 +1344,8 @@ class DiagramEditorDialog(QDialog):
             QMessageBox.critical(self, "Save Error",
                                  f"Could not read config.json:\n{exc}")
             return
+
+        self._write_backup()
 
         on_disk.setdefault("hmi", {}).setdefault("diagram", {})
         d = on_disk["hmi"]["diagram"]
@@ -1328,15 +1381,53 @@ class DiagramEditorDialog(QDialog):
             with open(self._config_path, "w", encoding="utf-8") as f:
                 json.dump(on_disk, f, indent=2)
             self._dirty_lbl.setText("")
-            QMessageBox.information(
-                self, "Saved",
-                "config.json updated.\nRestart the HMI to apply diagram changes.",
-            )
+            msg = QMessageBox(self)
+            msg.setWindowTitle("Saved")
+            msg.setText("config.json updated.")
+            msg.setInformativeText("Restart the HMI to apply diagram changes.")
+            msg.addButton(QMessageBox.Ok)
+            restart_btn = msg.addButton("Restart Now", QMessageBox.ActionRole)
+            msg.exec_()
+            if msg.clickedButton() is restart_btn:
+                self._restart_hmi()
         except Exception as exc:
             QMessageBox.critical(self, "Save Error",
                                  f"Could not write config.json:\n{exc}")
 
     # ── helpers ────────────────────────────────────────────────────────────
+
+    def _load_backup(self) -> None:
+        """Open a backup config file and reload the editor from it."""
+        backup_dir = os.path.join(self._project_root, "backups")
+        os.makedirs(backup_dir, exist_ok=True)
+        path, _ = QFileDialog.getOpenFileName(
+            self, "Load Backup Config", backup_dir,
+            "JSON backups (*.json)",
+        )
+        if not path:
+            return
+        reply = QMessageBox.question(
+            self, "Load Backup",
+            f"Replace the current diagram with:\n{os.path.basename(path)}\n\n"
+            "This will overwrite config.json (a backup of the current state will be saved first).",
+            QMessageBox.Yes | QMessageBox.Cancel,
+        )
+        if reply != QMessageBox.Yes:
+            return
+        # Backup the current state before overwriting
+        self._write_backup()
+        try:
+            shutil.copy2(path, self._config_path)
+        except Exception as exc:
+            QMessageBox.critical(self, "Error", f"Could not restore backup:\n{exc}")
+            return
+        # Reload the editor from the restored config
+        self._load()
+        self._dirty_lbl.setText("")
+        QMessageBox.information(
+            self, "Backup Loaded",
+            f"Loaded: {os.path.basename(path)}\n\nRestart the HMI to apply changes.",
+        )
 
     def _get_canvas_max_size(self) -> tuple:
         """Available canvas area based on current dialog size minus chrome."""
@@ -1417,6 +1508,27 @@ class DiagramEditorDialog(QDialog):
         if ov:
             self._canvas.remove_overlay(ov)
             self._props.set_overlay(None)
+
+    def _convert_indicator_to_multistate(self) -> None:
+        ov = self._props._overlay
+        if ov is None or ov.cfg.get("type") != ITEM_INDICATOR:
+            return
+        old = ov.cfg
+        new_cfg = copy.deepcopy(_DEFAULT_MULTISTATE)
+        new_cfg["tag"]  = old.get("tag",  "")
+        new_cfg["x"]    = old.get("x",    100)
+        new_cfg["y"]    = old.get("y",    100)
+        new_cfg["size"] = old.get("size", 30)
+        self._canvas.remove_overlay(ov)
+        new_ov = MultiStateOverlay(new_cfg, self._canvas)
+        self._canvas.add_overlay(new_ov)
+        self._canvas._select(new_ov)
+        self._mark_dirty()
+
+    def _restart_hmi(self) -> None:
+        """Close the dialog and replace the current process with a fresh instance."""
+        self.accept()
+        os.execv(sys.executable, [sys.executable] + sys.argv)
 
     def _mark_dirty(self) -> None:
         self._dirty_lbl.setText("Unsaved changes")

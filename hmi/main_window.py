@@ -123,12 +123,8 @@ class MainWindow(QMainWindow):
                     project_root=project_root,
                     parent=central,
                 )
-                # Wrap in a scroll area in case diagram is larger than window
-                diag_scroll = QScrollArea()
-                diag_scroll.setWidgetResizable(False)
-                diag_scroll.setWidget(self._diagram_view)
-                diag_scroll.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
-                root_layout.addWidget(diag_scroll, 1)
+                # DiagramView scales its content to fit — no scroll area needed
+                root_layout.addWidget(self._diagram_view, 1)
                 logger.info("DiagramView added to layout")
             except Exception as exc:
                 logger.error("Failed to create DiagramView: %s", exc)
