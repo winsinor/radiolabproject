@@ -5,7 +5,9 @@ Run via edit_config.bat from the project root.
 
 import json
 import os
+import shutil
 import sys
+from datetime import datetime
 
 from PyQt5.QtCore import Qt
 from PyQt5.QtGui import QColor
@@ -751,10 +753,26 @@ class ConfigEditor(QMainWindow):
 
         return cfg
 
+    def _write_backup(self) -> None:
+        """Copy the current config.json to backups/ with a timestamp suffix."""
+        config_path = os.path.abspath(CONFIG_PATH)
+        if not os.path.isfile(config_path):
+            return
+        backup_dir = os.path.join(os.path.dirname(config_path), "backups")
+        os.makedirs(backup_dir, exist_ok=True)
+        ts = datetime.now().strftime("%Y-%m-%d_%H-%M-%S")
+        dest = os.path.join(backup_dir, f"config_{ts}.json")
+        try:
+            shutil.copy2(config_path, dest)
+        except Exception:
+            pass  # Backup failure should not block saving
+
     def save_config(self):
         if not self._plc_ip.text().strip():
             QMessageBox.warning(self, "Validation", "PLC IP Address cannot be empty.")
             return
+
+        self._write_backup()
 
         cfg = self.collect_config()
         config_path = os.path.abspath(CONFIG_PATH)

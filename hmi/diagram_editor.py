@@ -29,7 +29,9 @@ import copy
 import json
 import logging
 import os
+import shutil
 import sys
+from datetime import datetime
 from typing import Dict, List, Optional
 
 from PyQt5.QtCore import QMimeData, QPoint, QRect, Qt, QTimer, pyqtSignal
@@ -1222,6 +1224,15 @@ class DiagramEditorDialog(QDialog):
         self._enable_btn.toggled.connect(self._on_enable_toggled)
         lay.addWidget(self._enable_btn)
 
+        load_backup_btn = btn("Load Backup…", self._load_backup,
+                              "Restore config.json from a previous backup")
+        load_backup_btn.setStyleSheet(
+            "QPushButton { background: #37474f; color: #ccc;"
+            " border-radius: 4px; padding: 4px 12px; }"
+            "QPushButton:hover { background: #546e7a; }"
+        )
+        lay.addWidget(load_backup_btn)
+
         save_btn = btn("Save to config.json", self._save,
                        "Write layout to config.json (restart HMI to apply)")
         save_btn.setStyleSheet(
@@ -1311,6 +1322,20 @@ class DiagramEditorDialog(QDialog):
 
         self._dirty_lbl.setText("")
 
+    def _write_backup(self) -> None:
+        """Copy the current config.json to backups/ with a timestamp suffix."""
+        if not os.path.isfile(self._config_path):
+            return
+        backup_dir = os.path.join(self._project_root, "backups")
+        os.makedirs(backup_dir, exist_ok=True)
+        ts = datetime.now().strftime("%Y-%m-%d_%H-%M-%S")
+        dest = os.path.join(backup_dir, f"config_{ts}.json")
+        try:
+            shutil.copy2(self._config_path, dest)
+            logger.info("Config backup written: %s", dest)
+        except Exception as exc:
+            logger.warning("Could not write config backup: %s", exc)
+
     def _save(self) -> None:
         try:
             with open(self._config_path, "r", encoding="utf-8") as f:
@@ -1319,6 +1344,8 @@ class DiagramEditorDialog(QDialog):
             QMessageBox.critical(self, "Save Error",
                                  f"Could not read config.json:\n{exc}")
             return
+
+        self._write_backup()
 
         on_disk.setdefault("hmi", {}).setdefault("diagram", {})
         d = on_disk["hmi"]["diagram"]
@@ -1368,6 +1395,39 @@ class DiagramEditorDialog(QDialog):
                                  f"Could not write config.json:\n{exc}")
 
     # ── helpers ────────────────────────────────────────────────────────────
+
+    def _load_backup(self) -> None:
+        """Open a backup config file and reload the editor from it."""
+        backup_dir = os.path.join(self._project_root, "backups")
+        os.makedirs(backup_dir, exist_ok=True)
+        path, _ = QFileDialog.getOpenFileName(
+            self, "Load Backup Config", backup_dir,
+            "JSON backups (*.json)",
+        )
+        if not path:
+            return
+        reply = QMessageBox.question(
+            self, "Load Backup",
+            f"Replace the current diagram with:\n{os.path.basename(path)}\n\n"
+            "This will overwrite config.json (a backup of the current state will be saved first).",
+            QMessageBox.Yes | QMessageBox.Cancel,
+        )
+        if reply != QMessageBox.Yes:
+            return
+        # Backup the current state before overwriting
+        self._write_backup()
+        try:
+            shutil.copy2(path, self._config_path)
+        except Exception as exc:
+            QMessageBox.critical(self, "Error", f"Could not restore backup:\n{exc}")
+            return
+        # Reload the editor from the restored config
+        self._load()
+        self._dirty_lbl.setText("")
+        QMessageBox.information(
+            self, "Backup Loaded",
+            f"Loaded: {os.path.basename(path)}\n\nRestart the HMI to apply changes.",
+        )
 
     def _get_canvas_max_size(self) -> tuple:
         """Available canvas area based on current dialog size minus chrome."""
