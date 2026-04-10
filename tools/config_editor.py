@@ -718,6 +718,17 @@ class ConfigEditor(QMainWindow):
             },
         }
 
+        # Preserve all diagram keys that the diagram editor manages
+        # (text_labels, numeric_displays, multistate_indicators, etc.)
+        # We only own "enabled", "image", "indicators", and "buttons" here.
+        existing_diagram = dict(self._config.get("hmi", {}).get("diagram", {}))
+        existing_diagram.update({
+            "enabled":    self._diag_enabled.isChecked(),
+            "image":      self._diag_image.text().strip(),
+            "indicators": list(self._indicators),
+            "buttons":    list(self._diagram_buttons),
+        })
+
         cfg["hmi"] = {
             "fullscreen": self._hmi_fullscreen.isChecked(),
             "title": self._hmi_title.text().strip(),
@@ -730,12 +741,7 @@ class ConfigEditor(QMainWindow):
                 "text": self._theme_text.color(),
                 "panel_bg": self._theme_panel.color(),
             },
-            "diagram": {
-                "enabled": self._diag_enabled.isChecked(),
-                "image": self._diag_image.text().strip(),
-                "indicators": list(self._indicators),
-                "buttons": list(self._diagram_buttons),
-            },
+            "diagram": existing_diagram,
         }
 
         cfg["ftp"] = {
