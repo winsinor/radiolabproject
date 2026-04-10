@@ -88,6 +88,10 @@ class PLCPanel(QWidget):
 
         outer.addLayout(columns)
 
+        # Expand horizontally to fill available width; vertically take only as
+        # much space as the content needs so the diagram view can use the rest.
+        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Maximum)
+
     # ------------------------------------------------------------------
     # Group builders
     # ------------------------------------------------------------------

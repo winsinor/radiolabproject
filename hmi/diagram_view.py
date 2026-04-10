@@ -463,10 +463,8 @@ class DiagramView(QWidget):
         """Style a QPushButton to look like a numeric/string display box."""
         fg = cfg.get("color", "#00bcd4")
         bg = cfg.get("bg_color", "#0a0a1a")
-        label = cfg.get("label", "")
         val_str = "—" if value is None else str(value)
-        display_text = f"{label}\n{val_str}" if label else val_str
-        btn.setText(display_text)
+        btn.setText(val_str)
         btn.setStyleSheet(
             f"QPushButton {{ background-color: {bg}; color: {fg};"
             f" border: 1px solid {fg}; border-radius: 4px;"
@@ -600,27 +598,12 @@ class DiagramView(QWidget):
             painter.setPen(QPen(fg, 1))
             painter.drawRoundedRect(x, y, w, h, 4, 4)
 
-            val_rect = QRect(x + PAD, y, w - PAD * 2, h)
-            label = nd.get("label", "")
-            if label:
-                lf = QFont()
-                lf.setPointSize(max(6, round(max(7, base_fs - 7) * s)))
-                painter.setFont(lf)
-                label_h = painter.fontMetrics().height() + 2
-                painter.setPen(fg.lighter(150))
-                painter.drawText(
-                    QRect(x + PAD, y + 3, w - PAD * 2, label_h),
-                    Qt.AlignLeft | Qt.AlignTop, label,
-                )
-                val_rect = QRect(x + PAD, y + 3 + label_h,
-                                 w - PAD * 2, h - label_h - 6)
-
             vf = QFont()
             vf.setPointSize(max(6, round(base_fs * s)))
             vf.setBold(True)
             painter.setFont(vf)
             painter.setPen(fg)
-            painter.drawText(val_rect, Qt.AlignCenter, val_text)
+            painter.drawText(QRect(x + PAD, y, w - PAD * 2, h), Qt.AlignCenter, val_text)
 
         # ── String displays ───────────────────────────────────────────
         for sd in self._string_displays:
@@ -639,25 +622,11 @@ class DiagramView(QWidget):
             painter.setPen(QPen(fg, 1))
             painter.drawRoundedRect(x, y, w, h, 4, 4)
 
-            val_rect = QRect(x + PAD, y, w - PAD * 2, h)
-            label = sd.get("label", "")
-            if label:
-                lf = QFont()
-                lf.setPointSize(max(6, round(max(7, base_fs - 4) * s)))
-                painter.setFont(lf)
-                label_h = painter.fontMetrics().height() + 2
-                painter.setPen(fg.lighter(150))
-                painter.drawText(
-                    QRect(x + PAD, y + 3, w - PAD * 2, label_h),
-                    Qt.AlignLeft | Qt.AlignTop, label,
-                )
-                val_rect = QRect(x + PAD, y + 3 + label_h, w - PAD * 2, h - label_h - 6)
-
             vf = QFont()
             vf.setPointSize(max(6, round(base_fs * s)))
             painter.setFont(vf)
             painter.setPen(fg)
-            painter.drawText(val_rect, Qt.AlignCenter, val_text)
+            painter.drawText(QRect(x + PAD, y, w - PAD * 2, h), Qt.AlignCenter, val_text)
 
     # ------------------------------------------------------------------
     # Button click handler

@@ -149,7 +149,10 @@ class MainWindow(QMainWindow):
             write_callback=write_callback,
             project_root=project_root,
         )
-        left_layout.addWidget(self._plc_panel, 1)
+        # With a diagram view present: PLCPanel is compact (no stretch) and
+        # DiagramView (stretch=1) expands to fill the remaining vertical space.
+        # Without a diagram: PLCPanel takes the full left column (stretch=1).
+        left_layout.addWidget(self._plc_panel, 0 if self._diagram_view else 1)
 
         content_layout.addWidget(left_widget, 1)
 
