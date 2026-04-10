@@ -49,6 +49,17 @@ class PhotoPopup(QDialog):
         self.setMinimumSize(1100, 700)
         self.setModal(False)
 
+        # Open at a size that comfortably fits the largest camera image
+        # (VS1/VS2 at 2048×1536 → 900×675 at MAX_DISPLAY_PX=900) plus the
+        # photo list (300 px), toolbar (~44 px), and metadata table (160 px).
+        # Use the available screen area so we don't overflow on smaller screens.
+        from PyQt5.QtWidgets import QDesktopWidget
+        avail = QDesktopWidget().availableGeometry(self)
+        self.resize(
+            min(1500, avail.width()  - 80),
+            min(980,  avail.height() - 80),
+        )
+
         # Qt.Tool: floating utility window that does NOT deactivate the parent.
         # A plain QDialog uses Qt.Dialog which participates in the parent's
         # Win32 activation context — every focus transition between the popup
