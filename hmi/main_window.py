@@ -37,6 +37,8 @@ from PyQt5.QtWidgets import (
     QWidget,
 )
 
+from hmi.camera_strip import CameraStrip
+
 from ftp.photo_manager import PhotoManager
 from hmi.export_dialog import ExportDialog
 from hmi.photo_popup import PhotoPopup
@@ -112,6 +114,15 @@ class MainWindow(QMainWindow):
 
         root_layout.addLayout(header)
 
+        # ---- Main content: left (diagram + PLC) | right (camera strip) ----
+        content_layout = QHBoxLayout()
+        content_layout.setSpacing(8)
+
+        left_widget = QWidget()
+        left_layout = QVBoxLayout(left_widget)
+        left_layout.setContentsMargins(0, 0, 0, 0)
+        left_layout.setSpacing(8)
+
         # ---- Optional Diagram View ----
         if diagram_cfg and diagram_cfg.get("enabled", False):
             try:
@@ -121,10 +132,10 @@ class MainWindow(QMainWindow):
                     theme=theme or {},
                     write_callback=write_callback,
                     project_root=project_root,
-                    parent=central,
+                    parent=left_widget,
                 )
                 # DiagramView scales its content to fit — no scroll area needed
-                root_layout.addWidget(self._diagram_view, 1)
+                left_layout.addWidget(self._diagram_view, 1)
                 logger.info("DiagramView added to layout")
             except Exception as exc:
                 logger.error("Failed to create DiagramView: %s", exc)
@@ -138,7 +149,20 @@ class MainWindow(QMainWindow):
             write_callback=write_callback,
             project_root=project_root,
         )
-        root_layout.addWidget(self._plc_panel)
+        left_layout.addWidget(self._plc_panel, 1)
+
+        content_layout.addWidget(left_widget, 1)
+
+        # ---- Camera Strip (right column) ----
+        self._camera_strip = CameraStrip(
+            photo_manager=photo_manager,
+            open_photo_cb=self._open_photo_at,
+            parent=central,
+        )
+        self._camera_strip.setFixedWidth(350)
+        content_layout.addWidget(self._camera_strip)
+
+        root_layout.addLayout(content_layout, 1)
 
         # ---- Status bar ----
         self._status_bar = QStatusBar()
@@ -221,6 +245,13 @@ class MainWindow(QMainWindow):
         """Called (via signal) when FTP server receives a new photo."""
         if self._popup is not None and self._popup.isVisible():
             self._popup.notify_new_photo(path)
+        self._camera_strip.notify_new_photo(path)
+
+    def _open_photo_at(self, path: str) -> None:
+        """Open the photo viewer and jump to a specific image."""
+        self._open_photos()
+        if self._popup is not None:
+            self._popup.navigate_to_path(path)
 
     # ------------------------------------------------------------------
     # Status bar

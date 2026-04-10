@@ -270,3 +270,20 @@ class PhotoPopup(QDialog):
     def notify_new_photo(self, path: str) -> None:
         """Thread-safe: just trigger a refresh (watcher may not catch it fast enough)."""
         self._refresh_list()
+
+    def navigate_to_path(self, path: str) -> None:
+        """Select the photo at *path* in the list, refreshing first if not found."""
+        norm = os.path.normcase(os.path.normpath(path))
+
+        def _find() -> int:
+            for i, info in enumerate(self._photos):
+                if os.path.normcase(os.path.normpath(info.path)) == norm:
+                    return i
+            return -1
+
+        idx = _find()
+        if idx < 0:
+            self._refresh_list()
+            idx = _find()
+        if idx >= 0:
+            self._list_widget.setCurrentRow(idx)

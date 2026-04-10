@@ -55,22 +55,44 @@ class PhotoManager:
     # ------------------------------------------------------------------
 
     def scan(self) -> List[PhotoInfo]:
-        """Scan watch_directory and return PhotoInfo list, newest first."""
+        """Scan watch_directory recursively and return PhotoInfo list, newest first."""
         if not os.path.isdir(self.watch_directory):
             return []
 
         photos: List[PhotoInfo] = []
-        for entry in os.scandir(self.watch_directory):
-            if not entry.is_file():
-                continue
-            ext = os.path.splitext(entry.name)[1].lower()
-            if ext not in IMAGE_EXTENSIONS:
-                continue
-            info = self._parse(entry.path)
-            photos.append(info)
+        for dirpath, _dirs, filenames in os.walk(self.watch_directory):
+            for name in filenames:
+                ext = os.path.splitext(name)[1].lower()
+                if ext not in IMAGE_EXTENSIONS:
+                    continue
+                photos.append(self._parse(os.path.join(dirpath, name)))
 
         photos.sort(key=lambda p: os.path.getmtime(p.path), reverse=True)
         return photos[: self.max_photos]
+
+    def latest_in(self, directory: str) -> Optional[PhotoInfo]:
+        """Return the most recently modified image anywhere under *directory*, or None."""
+        if not os.path.isdir(directory):
+            return None
+
+        best_path: Optional[str] = None
+        best_mtime: float = -1.0
+
+        for dirpath, _dirs, filenames in os.walk(directory):
+            for name in filenames:
+                ext = os.path.splitext(name)[1].lower()
+                if ext not in IMAGE_EXTENSIONS:
+                    continue
+                path = os.path.join(dirpath, name)
+                try:
+                    mtime = os.path.getmtime(path)
+                except OSError:
+                    continue
+                if mtime > best_mtime:
+                    best_mtime = mtime
+                    best_path = path
+
+        return self._parse(best_path) if best_path else None
 
     def parse_filename(self, path: str) -> PhotoInfo:
         """Public single-file parse (used by FTP on_file_received callback)."""
