@@ -185,3 +185,8 @@ class CameraStrip(QWidget):
         # Unknown camera folder — refresh all panels from disk
         for panel in self._panels.values():
             panel.load_latest()
+
+    def refresh_all(self) -> None:
+        """Re-scan every camera folder and display the most recent image."""
+        for panel in self._panels.values():
+            panel.load_latest()

@@ -410,9 +410,12 @@ class ConfigEditor(QMainWindow):
         self._hmi_title = QLineEdit()
         self._hmi_fullscreen = QCheckBox()
         self._hmi_poll = QSpinBox(); self._hmi_poll.setRange(50, 60000); self._hmi_poll.setSuffix(" ms")
+        self._camera_trigger_tag = QLineEdit()
+        self._camera_trigger_tag.setPlaceholderText("e.g. Program.UpdateCameraStrip")
         form.addRow("Window Title", self._hmi_title)
         form.addRow("Fullscreen", self._hmi_fullscreen)
         form.addRow("Display Poll Interval", self._hmi_poll)
+        form.addRow("Camera Strip Trigger Tag", self._camera_trigger_tag)
         vbox.addWidget(disp_group)
 
         theme_group = QGroupBox("Theme Colors")
@@ -555,6 +558,7 @@ class ConfigEditor(QMainWindow):
         self._hmi_title.setText(hmi.get("title", ""))
         self._hmi_fullscreen.setChecked(hmi.get("fullscreen", True))
         self._hmi_poll.setValue(hmi.get("poll_display_interval_ms", 500))
+        self._camera_trigger_tag.setText(hmi.get("camera_strip_trigger_tag", ""))
         theme = hmi.get("theme", {})
         self._theme_bg.set_color(theme.get("background", "#1a1a2e"))
         self._theme_accent.set_color(theme.get("accent", "#00bcd4"))
@@ -585,7 +589,8 @@ class ConfigEditor(QMainWindow):
 
     def _connect_change_signals(self):
         for widget in (self._plc_ip, self._hmi_title,
-                       self._ftp_root, self._photos_watch, self._photos_pattern):
+                       self._ftp_root, self._photos_watch, self._photos_pattern,
+                       self._camera_trigger_tag):
             try:
                 widget.textChanged.connect(self._mark_dirty)
             except RuntimeError:
@@ -621,6 +626,7 @@ class ConfigEditor(QMainWindow):
             "fullscreen": self._hmi_fullscreen.isChecked(),
             "title": self._hmi_title.text().strip(),
             "poll_display_interval_ms": self._hmi_poll.value(),
+            "camera_strip_trigger_tag": self._camera_trigger_tag.text().strip(),
             "theme": {
                 "background": self._theme_bg.color(),
                 "accent": self._theme_accent.color(),

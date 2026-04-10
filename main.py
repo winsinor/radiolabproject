@@ -157,6 +157,11 @@ def main() -> None:
             if t and t not in string_names:
                 string_names.append(t)
 
+    # Camera-strip refresh trigger tag (BOOL read, oneshot from PLC)
+    camera_trigger_tag = hmi_cfg.get("camera_strip_trigger_tag", "")
+    if camera_trigger_tag and camera_trigger_tag not in bit_names:
+        bit_names.append(camera_trigger_tag)
+
     # ------------------------------------------------------------------
     # 1. FTP server
     # ------------------------------------------------------------------
@@ -223,6 +228,7 @@ def main() -> None:
         diagram_cfg=diagram_cfg,
         theme=theme,
         project_root=PROJECT_ROOT,
+        camera_strip_trigger_tag=camera_trigger_tag,
     )
 
     # Wire FTP callback now that the window exists (avoids race condition)

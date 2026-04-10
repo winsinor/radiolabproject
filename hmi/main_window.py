@@ -60,6 +60,7 @@ class MainWindow(QMainWindow):
         diagram_cfg: Optional[dict] = None,
         theme: Optional[dict] = None,
         project_root: str = "",
+        camera_strip_trigger_tag: str = "",
     ):
         super().__init__()
         self._photo_manager = photo_manager
@@ -67,6 +68,8 @@ class MainWindow(QMainWindow):
         self._ftp_connection_count = 0
         self._diagram_view = None
         self._project_root = project_root
+        self._camera_strip_trigger_tag = camera_strip_trigger_tag
+        self._camera_tag_prev: bool = False
 
         self.setWindowTitle(title)
 
@@ -197,6 +200,13 @@ class MainWindow(QMainWindow):
         if self._diagram_view is not None:
             self._diagram_view.update_tags(tag_values)
         self._last_update = datetime.now()
+
+        # Camera-strip refresh — rising edge of trigger tag (oneshot)
+        if self._camera_strip_trigger_tag:
+            cam_now = bool(tag_values.get(self._camera_strip_trigger_tag, False))
+            if cam_now and not self._camera_tag_prev:
+                self._camera_strip.refresh_all()
+            self._camera_tag_prev = cam_now
 
     def on_connection_status(self, connected: bool) -> None:
         if connected:

@@ -36,6 +36,7 @@
     "fullscreen": false,
     "title": "Machine HMI",
     "poll_display_interval_ms": 500,
+    "camera_strip_trigger_tag": "Program.UpdateCameraStrip",
     "theme": {
       "background": "#1a1a2e",
       "accent":     "#00bcd4",
