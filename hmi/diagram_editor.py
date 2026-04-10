@@ -49,12 +49,15 @@ logger = logging.getLogger("hmi.diagram_editor")
 # ─────────────────────────────────────────────────────────────────────────────
 # Constants
 # ─────────────────────────────────────────────────────────────────────────────
-ITEM_INDICATOR  = "indicator"
-ITEM_BUTTON     = "button"
-ITEM_TEXT_LABEL = "text_label"
-ITEM_NUMERIC    = "numeric_display"
-ITEM_MULTISTATE = "multistate_indicator"
-PALETTE_MIME    = "application/x-diagram-palette"
+ITEM_INDICATOR      = "indicator"
+ITEM_BUTTON         = "button"
+ITEM_TEXT_LABEL     = "text_label"
+ITEM_NUMERIC        = "numeric_display"
+ITEM_MULTISTATE     = "multistate_indicator"
+ITEM_NUMERIC_INPUT  = "numeric_input"
+ITEM_STRING_DISPLAY = "string_display"
+ITEM_STRING_INPUT   = "string_input"
+PALETTE_MIME        = "application/x-diagram-palette"
 
 # Editor-only "_" prefixed keys are stripped when writing to config.json
 _DEFAULT_INDICATOR: dict = {
@@ -106,6 +109,38 @@ _DEFAULT_MULTISTATE: dict = {
         {"value": 2, "color": "#00e676"},
     ],
     "default_color": "#444444",
+}
+_DEFAULT_NUMERIC_INPUT: dict = {
+    "type": ITEM_NUMERIC_INPUT,
+    "write_tag": "",
+    "display_tag": "",
+    "label": "",
+    "x": 100, "y": 100,
+    "width": 140, "height": 52,
+    "font_size": 18,
+    "color": "#00bcd4",
+    "bg_color": "#0a0a1a",
+}
+_DEFAULT_STRING_DISPLAY: dict = {
+    "type": ITEM_STRING_DISPLAY,
+    "tag": "",
+    "label": "",
+    "x": 100, "y": 100,
+    "width": 200, "height": 52,
+    "font_size": 14,
+    "color": "#00e5ff",
+    "bg_color": "#0a0a1a",
+}
+_DEFAULT_STRING_INPUT: dict = {
+    "type": ITEM_STRING_INPUT,
+    "write_tag": "",
+    "display_tag": "",
+    "label": "",
+    "x": 100, "y": 100,
+    "width": 200, "height": 52,
+    "font_size": 14,
+    "color": "#00e5ff",
+    "bg_color": "#0a0a1a",
 }
 
 
@@ -431,6 +466,199 @@ class MultiStateOverlay(OverlayItem):
         self._paint_selection_border(painter)
 
 
+class NumericInputOverlay(OverlayItem):
+    """Write-capable display box for a DINT tag — shows pencil indicator in editor."""
+    _PAD = 5
+
+    def __init__(self, cfg: dict, parent: QWidget):
+        super().__init__(cfg, parent)
+        self._refresh_geometry()
+
+    def _sync_pos_to_cfg(self) -> None:
+        scale = self._get_scale()
+        self.cfg["x"] = round(self.x() / scale)
+        self.cfg["y"] = round(self.y() / scale)
+
+    def _refresh_geometry(self) -> None:
+        scale = self._get_scale()
+        self.resize(round(self.cfg.get("width",  140) * scale),
+                    round(self.cfg.get("height",  52) * scale))
+        self.move(round(self.cfg.get("x", 0) * scale),
+                  round(self.cfg.get("y", 0) * scale))
+
+    def paintEvent(self, _event) -> None:
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.Antialiasing)
+        scale = self._get_scale()
+        fg = QColor(self.cfg.get("color", "#00bcd4"))
+        bg = QColor(self.cfg.get("bg_color", "#0a0a1a"))
+        w, h = self.width(), self.height()
+
+        painter.setBrush(QBrush(bg))
+        painter.setPen(QPen(fg, 1))
+        painter.drawRoundedRect(1, 1, w - 2, h - 2, 4, 4)
+
+        base_fs = self.cfg.get("font_size", 18)
+        scaled_fs = max(6, round(base_fs * scale))
+        label = self.cfg.get("label", "")
+        val_rect = QRect(self._PAD, 0, w - self._PAD * 2, h)
+
+        if label:
+            lf = QFont()
+            lf.setPointSize(max(6, round(max(7, base_fs - 7) * scale)))
+            painter.setFont(lf)
+            label_h = painter.fontMetrics().height() + 2
+            painter.setPen(fg.lighter(150))
+            painter.drawText(QRect(self._PAD, 3, w - self._PAD * 2, label_h),
+                             Qt.AlignLeft | Qt.AlignTop, label)
+            val_rect = QRect(self._PAD, 3 + label_h, w - self._PAD * 2, h - label_h - 6)
+
+        vf = QFont()
+        vf.setPointSize(scaled_fs)
+        vf.setBold(True)
+        painter.setFont(vf)
+        painter.setPen(fg)
+        painter.drawText(val_rect, Qt.AlignCenter, "—")
+
+        # Pencil indicator (top-right corner)
+        pf = QFont()
+        pf.setPointSize(max(6, round(8 * scale)))
+        painter.setFont(pf)
+        painter.setPen(fg.lighter(130))
+        painter.drawText(QRect(w - round(16 * scale), 2, round(14 * scale), round(14 * scale)),
+                         Qt.AlignRight | Qt.AlignTop, "✎")
+
+        self._paint_selection_border(painter)
+
+
+class StringDisplayOverlay(OverlayItem):
+    """Read-only display box for a STRING tag."""
+    _PAD = 5
+
+    def __init__(self, cfg: dict, parent: QWidget):
+        super().__init__(cfg, parent)
+        self._refresh_geometry()
+
+    def _sync_pos_to_cfg(self) -> None:
+        scale = self._get_scale()
+        self.cfg["x"] = round(self.x() / scale)
+        self.cfg["y"] = round(self.y() / scale)
+
+    def _refresh_geometry(self) -> None:
+        scale = self._get_scale()
+        self.resize(round(self.cfg.get("width",  200) * scale),
+                    round(self.cfg.get("height",  52) * scale))
+        self.move(round(self.cfg.get("x", 0) * scale),
+                  round(self.cfg.get("y", 0) * scale))
+
+    def paintEvent(self, _event) -> None:
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.Antialiasing)
+        scale = self._get_scale()
+        fg = QColor(self.cfg.get("color", "#00e5ff"))
+        bg = QColor(self.cfg.get("bg_color", "#0a0a1a"))
+        w, h = self.width(), self.height()
+
+        painter.setBrush(QBrush(bg))
+        painter.setPen(QPen(fg, 1))
+        painter.drawRoundedRect(1, 1, w - 2, h - 2, 4, 4)
+
+        base_fs = self.cfg.get("font_size", 14)
+        scaled_fs = max(6, round(base_fs * scale))
+        label = self.cfg.get("label", "")
+        val_rect = QRect(self._PAD, 0, w - self._PAD * 2, h)
+
+        if label:
+            lf = QFont()
+            lf.setPointSize(max(6, round(max(7, base_fs - 4) * scale)))
+            painter.setFont(lf)
+            label_h = painter.fontMetrics().height() + 2
+            painter.setPen(fg.lighter(150))
+            painter.drawText(QRect(self._PAD, 3, w - self._PAD * 2, label_h),
+                             Qt.AlignLeft | Qt.AlignTop, label)
+            val_rect = QRect(self._PAD, 3 + label_h, w - self._PAD * 2, h - label_h - 6)
+
+        vf = QFont()
+        vf.setPointSize(scaled_fs)
+        painter.setFont(vf)
+        painter.setPen(fg)
+        painter.drawText(val_rect, Qt.AlignCenter, "—")
+
+        # "ABC" type indicator (top-right corner)
+        pf = QFont()
+        pf.setPointSize(max(6, round(7 * scale)))
+        painter.setFont(pf)
+        painter.setPen(fg.lighter(130))
+        painter.drawText(QRect(w - round(22 * scale), 2, round(20 * scale), round(12 * scale)),
+                         Qt.AlignRight | Qt.AlignTop, "ABC")
+
+        self._paint_selection_border(painter)
+
+
+class StringInputOverlay(OverlayItem):
+    """Write-capable display box for a STRING tag — shows pencil indicator in editor."""
+    _PAD = 5
+
+    def __init__(self, cfg: dict, parent: QWidget):
+        super().__init__(cfg, parent)
+        self._refresh_geometry()
+
+    def _sync_pos_to_cfg(self) -> None:
+        scale = self._get_scale()
+        self.cfg["x"] = round(self.x() / scale)
+        self.cfg["y"] = round(self.y() / scale)
+
+    def _refresh_geometry(self) -> None:
+        scale = self._get_scale()
+        self.resize(round(self.cfg.get("width",  200) * scale),
+                    round(self.cfg.get("height",  52) * scale))
+        self.move(round(self.cfg.get("x", 0) * scale),
+                  round(self.cfg.get("y", 0) * scale))
+
+    def paintEvent(self, _event) -> None:
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.Antialiasing)
+        scale = self._get_scale()
+        fg = QColor(self.cfg.get("color", "#00e5ff"))
+        bg = QColor(self.cfg.get("bg_color", "#0a0a1a"))
+        w, h = self.width(), self.height()
+
+        painter.setBrush(QBrush(bg))
+        painter.setPen(QPen(fg, 1))
+        painter.drawRoundedRect(1, 1, w - 2, h - 2, 4, 4)
+
+        base_fs = self.cfg.get("font_size", 14)
+        scaled_fs = max(6, round(base_fs * scale))
+        label = self.cfg.get("label", "")
+        val_rect = QRect(self._PAD, 0, w - self._PAD * 2, h)
+
+        if label:
+            lf = QFont()
+            lf.setPointSize(max(6, round(max(7, base_fs - 4) * scale)))
+            painter.setFont(lf)
+            label_h = painter.fontMetrics().height() + 2
+            painter.setPen(fg.lighter(150))
+            painter.drawText(QRect(self._PAD, 3, w - self._PAD * 2, label_h),
+                             Qt.AlignLeft | Qt.AlignTop, label)
+            val_rect = QRect(self._PAD, 3 + label_h, w - self._PAD * 2, h - label_h - 6)
+
+        vf = QFont()
+        vf.setPointSize(scaled_fs)
+        painter.setFont(vf)
+        painter.setPen(fg)
+        painter.drawText(val_rect, Qt.AlignCenter, "—")
+
+        # "ABC" type indicator (top-right corner)
+        pf = QFont()
+        pf.setPointSize(max(6, round(7 * scale)))
+        painter.setFont(pf)
+        painter.setPen(fg.lighter(130))
+        painter.drawText(QRect(w - round(36 * scale), 2, round(34 * scale), round(12 * scale)),
+                         Qt.AlignRight | Qt.AlignTop, "ABC ✎")
+
+        self._paint_selection_border(painter)
+
+
 # ─────────────────────────────────────────────────────────────────────────────
 # Palette
 # ─────────────────────────────────────────────────────────────────────────────
@@ -490,6 +718,44 @@ class _PaletteIcon(QWidget):
             p.setBrush(Qt.NoBrush)
             p.setPen(QPen(QColor(200, 200, 200, 180), 1))
             p.drawEllipse(w // 2 - r, h // 2 - r, r * 2, r * 2)
+        elif self._type == ITEM_NUMERIC_INPUT:
+            p.setBrush(QBrush(QColor("#0a0a1a")))
+            p.setPen(QPen(QColor("#00bcd4"), 1))
+            p.drawRoundedRect(4, h // 4, w - 8, h // 2, 3, 3)
+            p.setPen(QColor("#00bcd4"))
+            f = QFont()
+            f.setPointSize(9)
+            f.setBold(True)
+            p.setFont(f)
+            p.drawText(QRect(4, h // 4, w - 14, h // 2), Qt.AlignCenter, "123")
+            f2 = QFont()
+            f2.setPointSize(7)
+            p.setFont(f2)
+            p.drawText(QRect(w - 14, h // 4 + 2, 12, 12), Qt.AlignRight | Qt.AlignTop, "✎")
+        elif self._type == ITEM_STRING_DISPLAY:
+            p.setBrush(QBrush(QColor("#0a0a1a")))
+            p.setPen(QPen(QColor("#00e5ff"), 1))
+            p.drawRoundedRect(4, h // 4, w - 8, h // 2, 3, 3)
+            p.setPen(QColor("#00e5ff"))
+            f = QFont()
+            f.setPointSize(9)
+            f.setBold(True)
+            p.setFont(f)
+            p.drawText(QRect(4, h // 4, w - 8, h // 2), Qt.AlignCenter, "ABC")
+        elif self._type == ITEM_STRING_INPUT:
+            p.setBrush(QBrush(QColor("#0a0a1a")))
+            p.setPen(QPen(QColor("#00e5ff"), 1))
+            p.drawRoundedRect(4, h // 4, w - 8, h // 2, 3, 3)
+            p.setPen(QColor("#00e5ff"))
+            f = QFont()
+            f.setPointSize(9)
+            f.setBold(True)
+            p.setFont(f)
+            p.drawText(QRect(4, h // 4, w - 14, h // 2), Qt.AlignCenter, "ABC")
+            f2 = QFont()
+            f2.setPointSize(7)
+            p.setFont(f2)
+            p.drawText(QRect(w - 14, h // 4 + 2, 12, 12), Qt.AlignRight | Qt.AlignTop, "✎")
 
 
 class PaletteItemWidget(QFrame):
@@ -715,6 +981,21 @@ class EditorCanvas(QWidget):
             cfg["x"] = round((x - cfg["width"]  * s / 2) / s)
             cfg["y"] = round((y - cfg["height"] * s / 2) / s)
             overlay = NumericDisplayOverlay(cfg, self)
+        elif item_type == ITEM_NUMERIC_INPUT:
+            cfg = copy.deepcopy(_DEFAULT_NUMERIC_INPUT)
+            cfg["x"] = round((x - cfg["width"]  * s / 2) / s)
+            cfg["y"] = round((y - cfg["height"] * s / 2) / s)
+            overlay = NumericInputOverlay(cfg, self)
+        elif item_type == ITEM_STRING_DISPLAY:
+            cfg = copy.deepcopy(_DEFAULT_STRING_DISPLAY)
+            cfg["x"] = round((x - cfg["width"]  * s / 2) / s)
+            cfg["y"] = round((y - cfg["height"] * s / 2) / s)
+            overlay = StringDisplayOverlay(cfg, self)
+        elif item_type == ITEM_STRING_INPUT:
+            cfg = copy.deepcopy(_DEFAULT_STRING_INPUT)
+            cfg["x"] = round((x - cfg["width"]  * s / 2) / s)
+            cfg["y"] = round((y - cfg["height"] * s / 2) / s)
+            overlay = StringInputOverlay(cfg, self)
         else:
             return
         self.add_overlay(overlay)
@@ -865,6 +1146,44 @@ class PropertiesPanel(QWidget):
             self._row_int("size",          "Size (px):",    cfg.get("size", 30))
             self._row_color("default_color","Default Color:",cfg.get("default_color","#444444"))
             self._row_states(cfg)
+            self.convert_btn.hide()
+
+        elif t == ITEM_NUMERIC_INPUT:
+            self._row_str("write_tag",  "Write Tag:",   cfg.get("write_tag",  ""))
+            self._row_str("display_tag","Display Tag:",  cfg.get("display_tag",""))
+            self._row_str("label",      "Label:",        cfg.get("label", ""))
+            self._row_int("x",          "X:",            cfg.get("x",    0))
+            self._row_int("y",          "Y:",            cfg.get("y",    0))
+            self._row_int("width",      "Width:",        cfg.get("width",  140))
+            self._row_int("height",     "Height:",       cfg.get("height",  52))
+            self._row_int("font_size",  "Font Size:",    cfg.get("font_size", 18))
+            self._row_color("color",    "Color:",        cfg.get("color",    "#00bcd4"))
+            self._row_color("bg_color", "Background:",   cfg.get("bg_color", "#0a0a1a"))
+            self.convert_btn.hide()
+
+        elif t == ITEM_STRING_DISPLAY:
+            self._row_str("tag",        "Tag:",          cfg.get("tag",  ""))
+            self._row_str("label",      "Label:",        cfg.get("label", ""))
+            self._row_int("x",          "X:",            cfg.get("x",    0))
+            self._row_int("y",          "Y:",            cfg.get("y",    0))
+            self._row_int("width",      "Width:",        cfg.get("width",  200))
+            self._row_int("height",     "Height:",       cfg.get("height",  52))
+            self._row_int("font_size",  "Font Size:",    cfg.get("font_size", 14))
+            self._row_color("color",    "Color:",        cfg.get("color",    "#00e5ff"))
+            self._row_color("bg_color", "Background:",   cfg.get("bg_color", "#0a0a1a"))
+            self.convert_btn.hide()
+
+        elif t == ITEM_STRING_INPUT:
+            self._row_str("write_tag",  "Write Tag:",    cfg.get("write_tag",  ""))
+            self._row_str("display_tag","Display Tag:",  cfg.get("display_tag",""))
+            self._row_str("label",      "Label:",        cfg.get("label", ""))
+            self._row_int("x",          "X:",            cfg.get("x",    0))
+            self._row_int("y",          "Y:",            cfg.get("y",    0))
+            self._row_int("width",      "Width:",        cfg.get("width",  200))
+            self._row_int("height",     "Height:",       cfg.get("height",  52))
+            self._row_int("font_size",  "Font Size:",    cfg.get("font_size", 14))
+            self._row_color("color",    "Color:",        cfg.get("color",    "#00e5ff"))
+            self._row_color("bg_color", "Background:",   cfg.get("bg_color", "#0a0a1a"))
             self.convert_btn.hide()
 
         else:
@@ -1258,11 +1577,14 @@ class DiagramEditorDialog(QDialog):
         lay.addWidget(title)
 
         for itype, label in [
-            (ITEM_INDICATOR,  "Indicator"),
-            (ITEM_MULTISTATE, "Multi-State"),
-            (ITEM_BUTTON,     "Button"),
-            (ITEM_TEXT_LABEL, "Text"),
-            (ITEM_NUMERIC,    "Numeric"),
+            (ITEM_INDICATOR,     "Indicator"),
+            (ITEM_MULTISTATE,    "Multi-State"),
+            (ITEM_BUTTON,        "Button"),
+            (ITEM_TEXT_LABEL,    "Text"),
+            (ITEM_NUMERIC,       "Numeric Display"),
+            (ITEM_NUMERIC_INPUT, "Numeric Input"),
+            (ITEM_STRING_DISPLAY,"String Display"),
+            (ITEM_STRING_INPUT,  "String Input"),
         ]:
             lay.addWidget(PaletteItemWidget(itype, label))
         lay.addStretch()
@@ -1320,6 +1642,21 @@ class DiagramEditorDialog(QDialog):
             c["type"] = ITEM_MULTISTATE
             self._canvas.add_overlay(MultiStateOverlay(c, self._canvas))
 
+        for ni in diagram.get("numeric_inputs", []):
+            c = copy.deepcopy(ni)
+            c["type"] = ITEM_NUMERIC_INPUT
+            self._canvas.add_overlay(NumericInputOverlay(c, self._canvas))
+
+        for sd in diagram.get("string_displays", []):
+            c = copy.deepcopy(sd)
+            c["type"] = ITEM_STRING_DISPLAY
+            self._canvas.add_overlay(StringDisplayOverlay(c, self._canvas))
+
+        for si in diagram.get("string_inputs", []):
+            c = copy.deepcopy(si)
+            c["type"] = ITEM_STRING_INPUT
+            self._canvas.add_overlay(StringInputOverlay(c, self._canvas))
+
         self._dirty_lbl.setText("")
 
     def _write_backup(self) -> None:
@@ -1355,6 +1692,7 @@ class DiagramEditorDialog(QDialog):
 
         indicators, buttons, text_labels, numeric_displays, multistate_indicators = \
             [], [], [], [], []
+        numeric_inputs, string_displays, string_inputs = [], [], []
         for ov in self._canvas.get_overlays():
             # Strip editor-only "_" keys and the "type" sentinel before saving
             c = {k: v for k, v in ov.cfg.items()
@@ -1370,12 +1708,21 @@ class DiagramEditorDialog(QDialog):
                 numeric_displays.append(c)
             elif t == ITEM_MULTISTATE:
                 multistate_indicators.append(c)
+            elif t == ITEM_NUMERIC_INPUT:
+                numeric_inputs.append(c)
+            elif t == ITEM_STRING_DISPLAY:
+                string_displays.append(c)
+            elif t == ITEM_STRING_INPUT:
+                string_inputs.append(c)
 
         d["indicators"]            = indicators
         d["buttons"]               = buttons
         d["text_labels"]           = text_labels
         d["numeric_displays"]      = numeric_displays
         d["multistate_indicators"] = multistate_indicators
+        d["numeric_inputs"]        = numeric_inputs
+        d["string_displays"]       = string_displays
+        d["string_inputs"]         = string_inputs
 
         try:
             with open(self._config_path, "w", encoding="utf-8") as f:
