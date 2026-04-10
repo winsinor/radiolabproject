@@ -253,7 +253,7 @@ class VirtualKeyboardDialog(QDialog):
         ctrl.addWidget(space_btn)
 
         ctrl.addWidget(ctrl_btn("⌫", self._backspace, w=54))
-        ctrl.addWidget(ctrl_btn("CLEAR", self._clear, w=64,
+        ctrl.addWidget(ctrl_btn("CLEAR", self._clear, w=76,
             style="QPushButton { font-size: 13px; background: #37474f; color: #ffb300;"
                   " border: 1px solid #556; border-radius: 4px; }"
                   "QPushButton:pressed { background: #ffb300; color: #000; }"))
@@ -278,7 +278,10 @@ class VirtualKeyboardDialog(QDialog):
         root.addLayout(bottom)
 
     def _type_char(self, ch: str) -> None:
-        self._display.insert(ch if not self._caps else ch.upper() if ch.isalpha() else ch)
+        if ch.isalpha():
+            self._display.insert(ch.upper() if self._caps else ch.lower())
+        else:
+            self._display.insert(ch)
 
     def _backspace(self) -> None:
         t = self._display.text()
