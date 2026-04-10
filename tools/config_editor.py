@@ -318,12 +318,10 @@ class ConfigEditor(QMainWindow):
         self._dirty = False
         self._config = {}
 
-        # In-memory lists for the three tag types and diagram items
+        # In-memory lists for the three tag types
         self._bits = []
         self._dints = []
         self._strings = []
-        self._indicators = []
-        self._diagram_buttons = []
 
         central = QWidget()
         self.setCentralWidget(central)
@@ -335,7 +333,6 @@ class ConfigEditor(QMainWindow):
 
         self._tabs.addTab(self._build_plc_tab(), "PLC")
         self._tabs.addTab(self._build_hmi_tab(), "HMI Display")
-        self._tabs.addTab(self._build_diagram_tab(), "Diagram")
         self._tabs.addTab(self._build_ftp_tab(), "FTP")
         self._tabs.addTab(self._build_photos_tab(), "Photos")
 
@@ -441,39 +438,6 @@ class ConfigEditor(QMainWindow):
         vbox.addStretch()
         return w
 
-    def _build_diagram_tab(self):
-        w = QWidget()
-        vbox = QVBoxLayout(w)
-
-        settings_group = QGroupBox("Settings")
-        form = QFormLayout(settings_group)
-        self._diag_enabled = QCheckBox()
-        img_row, self._diag_image = _path_row(w, "Background Image", "Select diagram image")
-        form.addRow("Enabled", self._diag_enabled)
-        form.addRow("Background Image", img_row)
-        vbox.addWidget(settings_group)
-
-        # Indicators
-        ind_box, self._ind_list, i_add, i_edit, i_rm, self._ind_refresh = \
-            _list_section("Indicators", lambda d: f"{d.get('tag', '')}  x={d.get('x',0)} y={d.get('y',0)} size={d.get('size',30)}")
-        i_add.clicked.connect(self._ind_add)
-        i_edit.clicked.connect(self._ind_edit)
-        i_rm.clicked.connect(self._ind_remove)
-        self._ind_list.doubleClicked.connect(self._ind_edit)
-        vbox.addWidget(ind_box)
-
-        # Buttons
-        btn_box, self._dbtn_list, db_add, db_edit, db_rm, self._dbtn_refresh = \
-            _list_section("Buttons", lambda d: f"{d.get('label', '')}  x={d.get('x',0)} y={d.get('y',0)}  write={d.get('write_tag','')}")
-        db_add.clicked.connect(self._dbtn_add)
-        db_edit.clicked.connect(self._dbtn_edit)
-        db_rm.clicked.connect(self._dbtn_remove)
-        self._dbtn_list.doubleClicked.connect(self._dbtn_edit)
-        vbox.addWidget(btn_box)
-
-        vbox.addStretch()
-        return w
-
     def _build_ftp_tab(self):
         w = QWidget()
         vbox = QVBoxLayout(w)
@@ -560,66 +524,6 @@ class ConfigEditor(QMainWindow):
             self._mark_dirty()
 
     # ------------------------------------------------------------------
-    # Indicator list actions
-    # ------------------------------------------------------------------
-
-    def _ind_add(self):
-        dlg = IndicatorEditDialog(parent=self)
-        if dlg.exec_() == QDialog.Accepted:
-            self._indicators.append(dlg.result_data())
-            self._ind_refresh(self._indicators)
-            self._mark_dirty()
-
-    def _ind_edit(self):
-        row = self._ind_list.currentRow()
-        if row < 0:
-            return
-        dlg = IndicatorEditDialog(data=self._indicators[row], parent=self)
-        if dlg.exec_() == QDialog.Accepted:
-            self._indicators[row] = dlg.result_data()
-            self._ind_refresh(self._indicators)
-            self._mark_dirty()
-
-    def _ind_remove(self):
-        row = self._ind_list.currentRow()
-        if row < 0:
-            return
-        if QMessageBox.question(self, "Remove", "Remove this indicator?") == QMessageBox.Yes:
-            self._indicators.pop(row)
-            self._ind_refresh(self._indicators)
-            self._mark_dirty()
-
-    # ------------------------------------------------------------------
-    # Diagram button list actions
-    # ------------------------------------------------------------------
-
-    def _dbtn_add(self):
-        dlg = ButtonEditDialog(parent=self)
-        if dlg.exec_() == QDialog.Accepted:
-            self._diagram_buttons.append(dlg.result_data())
-            self._dbtn_refresh(self._diagram_buttons)
-            self._mark_dirty()
-
-    def _dbtn_edit(self):
-        row = self._dbtn_list.currentRow()
-        if row < 0:
-            return
-        dlg = ButtonEditDialog(data=self._diagram_buttons[row], parent=self)
-        if dlg.exec_() == QDialog.Accepted:
-            self._diagram_buttons[row] = dlg.result_data()
-            self._dbtn_refresh(self._diagram_buttons)
-            self._mark_dirty()
-
-    def _dbtn_remove(self):
-        row = self._dbtn_list.currentRow()
-        if row < 0:
-            return
-        if QMessageBox.question(self, "Remove", "Remove this button?") == QMessageBox.Yes:
-            self._diagram_buttons.pop(row)
-            self._dbtn_refresh(self._diagram_buttons)
-            self._mark_dirty()
-
-    # ------------------------------------------------------------------
     # Load / Save
     # ------------------------------------------------------------------
 
@@ -657,14 +561,6 @@ class ConfigEditor(QMainWindow):
         self._theme_text.set_color(theme.get("text", "#e0e0e0"))
         self._theme_panel.set_color(theme.get("panel_bg", "#0d0d1a"))
 
-        diag = hmi.get("diagram", {})
-        self._diag_enabled.setChecked(diag.get("enabled", False))
-        self._diag_image.setText(diag.get("image", ""))
-        self._indicators = list(diag.get("indicators", []))
-        self._diagram_buttons = list(diag.get("buttons", []))
-        self._ind_refresh(self._indicators)
-        self._dbtn_refresh(self._diagram_buttons)
-
         ftp = self._config.get("ftp", {})
         self._ftp_port.setValue(ftp.get("port", 21))
         self._ftp_root.setText(ftp.get("root_directory", ""))
@@ -685,7 +581,7 @@ class ConfigEditor(QMainWindow):
         self._connect_change_signals()
 
     def _connect_change_signals(self):
-        for widget in (self._plc_ip, self._hmi_title, self._diag_image,
+        for widget in (self._plc_ip, self._hmi_title,
                        self._ftp_root, self._photos_watch, self._photos_pattern):
             try:
                 widget.textChanged.connect(self._mark_dirty)
@@ -698,7 +594,7 @@ class ConfigEditor(QMainWindow):
                 widget.valueChanged.connect(self._mark_dirty)
             except RuntimeError:
                 pass
-        for widget in (self._hmi_fullscreen, self._diag_enabled):
+        for widget in (self._hmi_fullscreen,):
             try:
                 widget.stateChanged.connect(self._mark_dirty)
             except RuntimeError:
@@ -718,17 +614,6 @@ class ConfigEditor(QMainWindow):
             },
         }
 
-        # Preserve all diagram keys that the diagram editor manages
-        # (text_labels, numeric_displays, multistate_indicators, etc.)
-        # We only own "enabled", "image", "indicators", and "buttons" here.
-        existing_diagram = dict(self._config.get("hmi", {}).get("diagram", {}))
-        existing_diagram.update({
-            "enabled":    self._diag_enabled.isChecked(),
-            "image":      self._diag_image.text().strip(),
-            "indicators": list(self._indicators),
-            "buttons":    list(self._diagram_buttons),
-        })
-
         cfg["hmi"] = {
             "fullscreen": self._hmi_fullscreen.isChecked(),
             "title": self._hmi_title.text().strip(),
@@ -741,7 +626,8 @@ class ConfigEditor(QMainWindow):
                 "text": self._theme_text.color(),
                 "panel_bg": self._theme_panel.color(),
             },
-            "diagram": existing_diagram,
+            # Diagram section is owned exclusively by the diagram editor — pass through unchanged.
+            "diagram": self._config.get("hmi", {}).get("diagram", {}),
         }
 
         cfg["ftp"] = {
