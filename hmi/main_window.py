@@ -6,8 +6,6 @@ Layout (diagram disabled):
   │  [Title]   [● PLC Connected]   [PHOTOS] button  [EXPORT] btn │
   │  ─────────────────────────────────────────────────────────── │
   │               PLCPanel (scrollable)                          │
-  │  ─────────────────────────────────────────────────────────── │
-  │  Status bar: last updated | FTP connections                   │
   └──────────────────────────────────────────────────────────────┘
 
 Layout (diagram enabled):
@@ -21,10 +19,9 @@ Layout (diagram enabled):
 
 import logging
 import os
-from datetime import datetime
 from typing import Any, Callable, Dict, List, Optional
 
-from PyQt5.QtCore import Qt, QTimer
+from PyQt5.QtCore import Qt
 from PyQt5.QtWidgets import (
     QHBoxLayout,
     QLabel,
@@ -32,7 +29,6 @@ from PyQt5.QtWidgets import (
     QPushButton,
     QScrollArea,
     QSizePolicy,
-    QStatusBar,
     QVBoxLayout,
     QWidget,
 )
@@ -65,7 +61,6 @@ class MainWindow(QMainWindow):
         super().__init__()
         self._photo_manager = photo_manager
         self._popup: Optional[PhotoPopup] = None
-        self._ftp_connection_count = 0
         self._diagram_view = None
         self._project_root = project_root
         self._camera_strip_trigger_tag = camera_strip_trigger_tag
@@ -170,15 +165,6 @@ class MainWindow(QMainWindow):
 
         root_layout.addLayout(content_layout, 1)
 
-        # ---- Status bar ----
-        self._status_bar = QStatusBar()
-        self.setStatusBar(self._status_bar)
-        self._status_bar.showMessage("Starting…")
-
-        self._status_timer = QTimer(self)
-        self._status_timer.timeout.connect(self._update_status_bar)
-        self._status_timer.start(1000)
-
         if fullscreen:
             # FramelessWindowHint fills the screen without a title bar.
             # showMaximized() (not showFullScreen()) keeps the window in the
@@ -199,7 +185,6 @@ class MainWindow(QMainWindow):
         self._plc_panel.on_tags_updated(tag_values)
         if self._diagram_view is not None:
             self._diagram_view.update_tags(tag_values)
-        self._last_update = datetime.now()
 
         # Camera-strip refresh — rising edge of trigger tag (oneshot)
         if self._camera_strip_trigger_tag:
@@ -217,9 +202,6 @@ class MainWindow(QMainWindow):
             self._conn_label.setObjectName("conn_err")
         self._conn_label.style().unpolish(self._conn_label)
         self._conn_label.style().polish(self._conn_label)
-
-    def on_ftp_connection_count(self, count: int) -> None:
-        self._ftp_connection_count = count
 
     # ------------------------------------------------------------------
     # Photos popup
@@ -265,21 +247,6 @@ class MainWindow(QMainWindow):
         self._open_photos()
         if self._popup is not None:
             self._popup.navigate_to_path(path)
-
-    # ------------------------------------------------------------------
-    # Status bar
-    # ------------------------------------------------------------------
-
-    def _update_status_bar(self) -> None:
-        ts = getattr(self, "_last_update", None)
-        if ts:
-            msg = (
-                f"Last PLC update: {ts.strftime('%H:%M:%S')}   |   "
-                f"FTP connections: {self._ftp_connection_count}"
-            )
-        else:
-            msg = "Waiting for PLC data…"
-        self._status_bar.showMessage(msg)
 
     # ------------------------------------------------------------------
     # Close
