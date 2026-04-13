@@ -13,6 +13,7 @@ from typing import List, Optional
 from PyQt5.QtCore import QFileSystemWatcher, QSize, Qt, pyqtSlot
 from PyQt5.QtGui import QIcon, QImage, QKeyEvent, QPixmap
 from PyQt5.QtWidgets import (
+    QCheckBox,
     QDialog,
     QFileSystemModel,
     QFrame,
@@ -100,10 +101,22 @@ class PhotoPopup(QDialog):
         refresh_btn.setFixedWidth(80)
         refresh_btn.clicked.connect(self._refresh_list)
 
+        self._chk_iv3 = QCheckBox("IV3")
+        self._chk_vs1 = QCheckBox("VS1")
+        self._chk_vs2 = QCheckBox("VS2")
+        for chk in (self._chk_iv3, self._chk_vs1, self._chk_vs2):
+            chk.setChecked(True)
+            chk.stateChanged.connect(self._refresh_list)
+
         toolbar.addWidget(self._prev_btn)
         toolbar.addWidget(self._next_btn)
         toolbar.addWidget(self._counter_label, 1)
         toolbar.addWidget(refresh_btn)
+        toolbar.addSpacing(16)
+        toolbar.addWidget(QLabel("Show:"))
+        toolbar.addWidget(self._chk_iv3)
+        toolbar.addWidget(self._chk_vs1)
+        toolbar.addWidget(self._chk_vs2)
 
         # Splitter: list on left, preview on right
         splitter = QSplitter(Qt.Horizontal)
@@ -154,9 +167,38 @@ class PhotoPopup(QDialog):
     # Refresh logic
     # ------------------------------------------------------------------
 
+    def _camera_of(self, path: str) -> str:
+        """Return the camera folder name (IV3/VS1/VS2) the photo belongs to, or ''."""
+        norm = os.path.normcase(os.path.normpath(path))
+        for cam in ("IV3", "VS1", "VS2"):
+            prefix = os.path.normcase(
+                os.path.normpath(os.path.join(self._manager.watch_directory, cam))
+            )
+            if norm.startswith(prefix + os.sep):
+                return cam
+        return ""
+
+    def _enabled_cameras(self) -> set:
+        """Return set of camera folder names whose checkbox is checked."""
+        result = set()
+        for name, chk in (
+            ("IV3", self._chk_iv3),
+            ("VS1", self._chk_vs1),
+            ("VS2", self._chk_vs2),
+        ):
+            if chk.isChecked():
+                result.add(name)
+        return result
+
     @pyqtSlot()
     def _refresh_list(self) -> None:
-        self._photos = self._manager.scan()
+        all_photos = self._manager.scan()
+        enabled = self._enabled_cameras()
+        self._photos = [
+            p for p in all_photos
+            if self._camera_of(p.path) not in ("IV3", "VS1", "VS2")
+            or self._camera_of(p.path) in enabled
+        ]
         self._list_widget.clear()
 
         for info in self._photos:
