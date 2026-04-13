@@ -149,8 +149,8 @@ class CameraThumbPanel(QWidget):
     def _show(self, info: PhotoInfo) -> None:
         """Start a background load for *info*; update display when done."""
         self._current_photo = info
-        self._raw_pixmap = None
-        self._img_label.setText("Loading…")
+        # Keep the current pixmap visible until the new one is ready —
+        # the loader result replaces it in _on_image_loaded.
 
         # Abandon any in-flight loader — its result will be discarded by
         # the path check in _on_image_loaded.
