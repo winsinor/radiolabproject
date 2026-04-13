@@ -143,6 +143,14 @@ class CameraThumbPanel(QWidget):
             self._raw_pixmap = None
             self._img_label.setText(f"Cannot load\n{os.path.basename(path)}")
             return
+        # Cap the working pixmap at 2× the strip width so _rescale() never
+        # has to scale a 6 MP image on every resize event.
+        _MAX_WORKING_PX = 700
+        if img.width() > _MAX_WORKING_PX or img.height() > _MAX_WORKING_PX:
+            img = img.scaled(
+                _MAX_WORKING_PX, _MAX_WORKING_PX,
+                Qt.KeepAspectRatio, Qt.SmoothTransformation,
+            )
         self._raw_pixmap = QPixmap.fromImage(img)
         self._img_label.setText("")
         self._rescale()

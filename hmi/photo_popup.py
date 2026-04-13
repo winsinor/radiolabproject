@@ -87,7 +87,7 @@ class _ThumbnailLoader(QThread):
             else:
                 img = img.scaled(
                     THUMBNAIL_SIZE.width(), THUMBNAIL_SIZE.height(),
-                    Qt.KeepAspectRatio, Qt.SmoothTransformation,
+                    Qt.KeepAspectRatio, Qt.FastTransformation,
                 )
                 icon = QIcon(QPixmap.fromImage(img))
 
@@ -107,6 +107,19 @@ class _PreviewLoader(QThread):
         self.loaded.emit(self._path, QImage(self._path))
 
 
+class _ScanWorker(QThread):
+    """Runs PhotoManager.scan() off the GUI thread so the popup never freezes."""
+
+    done = pyqtSignal(list)  # List[PhotoInfo]
+
+    def __init__(self, manager: PhotoManager, parent=None):
+        super().__init__(parent)
+        self._manager = manager
+
+    def run(self) -> None:
+        self.done.emit(self._manager.scan())
+
+
 # ──────────────────────────────────────────────────────────────────────
 # PhotoPopup
 # ──────────────────────────────────────────────────────────────────────
@@ -120,6 +133,7 @@ class PhotoPopup(QDialog):
         self._current_index: int = -1
         self._thumb_cache: Dict[str, QIcon] = {}  # path → icon (persistent across rebuilds)
         self._load_gen: int = 0                   # incremented on each list rebuild
+        self._rescan_pending: bool = False         # second scan requested while one is running
 
         self.setWindowTitle("Camera Photos")
         self.setMinimumSize(1100, 700)
@@ -138,6 +152,9 @@ class PhotoPopup(QDialog):
 
         self._thumb_loader = _ThumbnailLoader(self)
         self._thumb_loader.thumb_ready.connect(self._on_thumb_ready)
+
+        self._scanner = _ScanWorker(photo_manager, self)
+        self._scanner.done.connect(self._on_scan_done)
 
         self._build_ui()
         self._setup_watcher()
@@ -254,9 +271,21 @@ class PhotoPopup(QDialog):
 
     @pyqtSlot()
     def _scan_and_filter(self) -> None:
-        """Full disk scan + filter. Called on open, Refresh button, directory change."""
-        self._all_photos = self._manager.scan()
+        """Start a background disk scan. If one is already running, flag a re-scan."""
+        if self._scanner.isRunning():
+            self._rescan_pending = True
+            return
+        self._rescan_pending = False
+        self._scanner.start()
+
+    @pyqtSlot(list)
+    def _on_scan_done(self, photos: list) -> None:
+        """Called on the GUI thread when the background scan completes."""
+        self._all_photos = photos
         self._apply_filter()
+        if self._rescan_pending:
+            self._rescan_pending = False
+            self._scanner.start()
 
     @pyqtSlot()
     def _apply_filter(self) -> None:
@@ -264,8 +293,8 @@ class PhotoPopup(QDialog):
         enabled = self._enabled_cameras()
         self._photos = [
             p for p in self._all_photos
-            if self._camera_of(p.path) not in ("IV3", "VS1", "VS2")
-            or self._camera_of(p.path) in enabled
+            if (cam := self._camera_of(p.path)) not in ("IV3", "VS1", "VS2")
+            or cam in enabled
         ]
         self._rebuild_list()
 
@@ -427,6 +456,8 @@ class PhotoPopup(QDialog):
             self._list_widget.setCurrentRow(idx)
 
     def closeEvent(self, event) -> None:
-        # Let the thumbnail loader drain naturally; clear any pending jobs first
         self._thumb_loader.clear()
+        # Brief waits to avoid signal delivery to a deleted object
+        if self._scanner.isRunning():
+            self._scanner.wait(500)
         event.accept()
