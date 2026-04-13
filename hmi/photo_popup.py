@@ -46,7 +46,7 @@ MAX_DISPLAY_PX = 900  # max edge length for full-size preview
 # Shared helper
 # ──────────────────────────────────────────────────────────────────────
 
-def _wait_for_file_stable(path: str, interval: float = 0.1, max_wait: float = 3.0) -> None:
+def _wait_for_file_stable(path: str, interval: float = 0.5, max_wait: float = 5.0) -> None:
     """
     Block (in a background thread) until the file size stops changing.
 
