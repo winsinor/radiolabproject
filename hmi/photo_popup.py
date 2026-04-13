@@ -17,7 +17,7 @@ import time
 from typing import Dict, List, Optional
 
 from PyQt5.QtCore import QFileSystemWatcher, QSize, QThread, Qt, pyqtSignal, pyqtSlot
-from PyQt5.QtGui import QIcon, QImage, QKeyEvent, QPixmap
+from PyQt5.QtGui import QColor, QIcon, QImage, QKeyEvent, QPixmap
 from PyQt5.QtWidgets import (
     QCheckBox,
     QDialog,
@@ -28,8 +28,6 @@ from PyQt5.QtWidgets import (
     QPushButton,
     QSizePolicy,
     QSplitter,
-    QTableWidget,
-    QTableWidgetItem,
     QVBoxLayout,
     QWidget,
 )
@@ -267,15 +265,20 @@ class PhotoPopup(QDialog):
         self._image_label.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
         self._image_label.setText("Select a photo")
 
-        self._meta_table = QTableWidget(0, 2)
-        self._meta_table.setHorizontalHeaderLabels(["Field", "Value"])
-        self._meta_table.horizontalHeader().setStretchLastSection(True)
-        self._meta_table.verticalHeader().setVisible(False)
-        self._meta_table.setEditTriggers(QTableWidget.NoEditTriggers)
-        self._meta_table.setFixedHeight(160)
+        self._meta_label = QLabel()
+        self._meta_label.setAlignment(Qt.AlignTop | Qt.AlignLeft)
+        self._meta_label.setWordWrap(True)
+        self._meta_label.setTextFormat(Qt.RichText)
+        self._meta_label.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        self._meta_label.setFixedHeight(110)
+        self._meta_label.setStyleSheet(
+            "background: #0d0d1a; border: 1px solid #333355; "
+            "border-radius: 4px; padding: 6px 8px; "
+            "color: #e0e0e0; font-size: 13px;"
+        )
 
         right_layout.addWidget(self._image_label, 1)
-        right_layout.addWidget(self._meta_table)
+        right_layout.addWidget(self._meta_label)
 
         splitter.addWidget(right_widget)
         splitter.setSizes([300, 800])
@@ -363,6 +366,10 @@ class PhotoPopup(QDialog):
             else:
                 item = QListWidgetItem(info.display_name)
                 self._thumb_loader.enqueue(gen, i, info.path)
+            if info.result == "NG":
+                item.setForeground(QColor("#ef5350"))
+            elif info.result == "OK":
+                item.setForeground(QColor("#66bb6a"))
             item.setToolTip(info.path)
             self._list_widget.addItem(item)
 
@@ -446,28 +453,25 @@ class PhotoPopup(QDialog):
         loader.start()
 
         # Populate metadata immediately (no I/O needed)
-        self._meta_table.setRowCount(0)
-        fields = [
-            ("Filename", info.filename),
-            ("Camera",   info.camera),
-            ("Date",     info.date),
-            ("Time",     info.time),
-            ("Part ID",  info.part),
+        lines = [
+            f"<b>Filename:</b> {info.filename}",
+            f"<b>Path:</b> {info.path}",
         ]
-        for key, val in info.extra.items():
-            fields.append((key.title(), val))
-        for label, value in fields:
-            if not value:
-                continue
-            row = self._meta_table.rowCount()
-            self._meta_table.insertRow(row)
-            self._meta_table.setItem(row, 0, QTableWidgetItem(label))
-            self._meta_table.setItem(row, 1, QTableWidgetItem(value))
+        if info.result:
+            color = "#ef5350" if info.result == "NG" else "#66bb6a"
+            lines.append(
+                f"<b>Result:</b> <span style='color:{color};font-weight:bold'>{info.result}</span>"
+            )
         if info.datetime_str:
-            row = self._meta_table.rowCount()
-            self._meta_table.insertRow(row)
-            self._meta_table.setItem(row, 0, QTableWidgetItem("Timestamp"))
-            self._meta_table.setItem(row, 1, QTableWidgetItem(info.datetime_str))
+            lines.append(f"<b>Date/Time:</b> {info.datetime_str}")
+        if info.camera:
+            lines.append(f"<b>Camera:</b> {info.camera}")
+        if info.part:
+            lines.append(f"<b>Part ID:</b> {info.part}")
+        for key, val in info.extra.items():
+            if val:
+                lines.append(f"<b>{key.title()}:</b> {val}")
+        self._meta_label.setText("<br>".join(lines))
 
     @pyqtSlot(str, QImage)
     def _on_preview_loaded(self, path: str, img: QImage) -> None:

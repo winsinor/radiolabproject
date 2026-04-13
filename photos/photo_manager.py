@@ -20,28 +20,68 @@ logger = setup_logger("photos.photo_manager")
 
 IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".bmp", ".png", ".tif", ".tiff"}
 
+# Month name lookup: index 1-12 → abbreviation
+_MONTH_NAMES = ['', 'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
+                'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+
+# IV3 filename: ...RESULT_MonDDYYYY_HHMMSS...
+# e.g. test_00264_001_NG_Apr142026_042752.jpeg
+_IV3_PATTERN = re.compile(
+    r'(?P<result>NG|OK)_'
+    r'(?P<month>[A-Za-z]{3})(?P<day>\d{1,2})(?P<year>\d{4})_'
+    r'(?P<time>\d{6})',
+    re.IGNORECASE,
+)
+_MONTH_ABBR = {
+    'jan': '01', 'feb': '02', 'mar': '03', 'apr': '04',
+    'may': '05', 'jun': '06', 'jul': '07', 'aug': '08',
+    'sep': '09', 'oct': '10', 'nov': '11', 'dec': '12',
+}
+
 
 @dataclass
 class PhotoInfo:
     path: str
     filename: str
     camera: str = ""
-    date: str = ""
-    time: str = ""
+    date: str = ""    # YYYYMMDD
+    time: str = ""    # HHMMSS
     part: str = ""
+    result: str = ""  # "NG", "OK", or "" (IV3 pass/fail)
     extra: Dict[str, str] = field(default_factory=dict)
+
+    def fmt_date(self) -> str:
+        """Format YYYYMMDD → 'Mon D YYYY' (e.g. 'Apr 14 2026')."""
+        if len(self.date) == 8:
+            try:
+                return (f"{_MONTH_NAMES[int(self.date[4:6])]} "
+                        f"{int(self.date[6:])} {self.date[:4]}")
+            except (ValueError, IndexError):
+                pass
+        return self.date
+
+    def fmt_time(self) -> str:
+        """Format HHMMSS → 'HH:MM:SS'."""
+        t = self.time
+        return f"{t[:2]}:{t[2:4]}:{t[4:]}" if len(t) == 6 else t
 
     @property
     def display_name(self) -> str:
+        if self.result:
+            date_str = self.fmt_date()
+            time_str = self.fmt_time()
+            line2 = "  ".join(p for p in (date_str, time_str) if p)
+            return f"{self.result}\n{line2}" if line2 else self.result
         parts = [p for p in (self.camera, self.date, self.time, self.part) if p]
         return "  |  ".join(parts) if parts else self.filename
 
     @property
     def datetime_str(self) -> str:
-        if self.date and self.time:
-            d, t = self.date, self.time
-            return f"{d[:4]}-{d[4:6]}-{d[6:]}  {t[:2]}:{t[2:4]}:{t[4:]}"
-        return ""
+        date_str = self.fmt_date()
+        time_str = self.fmt_time()
+        if date_str and time_str:
+            return f"{date_str}  {time_str}"
+        return date_str or time_str or ""
 
 
 class PhotoManager:
@@ -107,6 +147,15 @@ class PhotoManager:
         stem = os.path.splitext(filename)[0]
 
         info = PhotoInfo(path=path, filename=filename)
+
+        # Try IV3 pattern first: ...RESULT_MonDDYYYY_HHMMSS...
+        m = _IV3_PATTERN.search(stem)
+        if m:
+            month_num = _MONTH_ABBR.get(m.group('month').lower(), '00')
+            info.date   = f"{m.group('year')}{month_num}{m.group('day').zfill(2)}"
+            info.time   = m.group('time')
+            info.result = m.group('result').upper()
+            return info
 
         if self._pattern is None:
             return info
