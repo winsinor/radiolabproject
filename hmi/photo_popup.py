@@ -1,28 +1,30 @@
 """
 PhotoPopup — QDialog showing a scrollable photo browser.
 
-Left panel : QListWidget with thumbnail + filename (auto-refreshes via QFileSystemWatcher)
-Right panel: Full-size image view + parsed filename metadata table
-Navigation : arrow keys, Prev/Next buttons
+Left panel : QListWidget with thumbnail + filename.
+             Thumbnails load in a background thread; the list appears
+             instantly with text entries and icons fill in progressively.
+Right panel: Full-size image view + parsed filename metadata table.
+             Image decoding runs off the GUI thread so the UI stays
+             responsive while large BMP/JPG files are decoded.
+Navigation : arrow keys, Prev/Next buttons.
 """
 
 import logging
 import os
-from typing import List, Optional
+import queue
+from typing import Dict, List, Optional
 
-from PyQt5.QtCore import QFileSystemWatcher, QSize, Qt, pyqtSlot
+from PyQt5.QtCore import QFileSystemWatcher, QSize, QThread, Qt, pyqtSignal, pyqtSlot
 from PyQt5.QtGui import QIcon, QImage, QKeyEvent, QPixmap
 from PyQt5.QtWidgets import (
     QCheckBox,
     QDialog,
-    QFileSystemModel,
-    QFrame,
     QHBoxLayout,
     QLabel,
     QListWidget,
     QListWidgetItem,
     QPushButton,
-    QScrollArea,
     QSizePolicy,
     QSplitter,
     QTableWidget,
@@ -39,21 +41,90 @@ THUMBNAIL_SIZE = QSize(80, 60)
 MAX_DISPLAY_PX = 900  # max edge length for full-size preview
 
 
+# ──────────────────────────────────────────────────────────────────────
+# Background image loaders
+# ──────────────────────────────────────────────────────────────────────
+
+class _ThumbnailLoader(QThread):
+    """
+    Single background thread that drains a queue of (generation, index, path)
+    tuples and emits thumb_ready for each one.
+
+    Using one thread (rather than a QRunnable pool) avoids the PyQt5 lifetime
+    pitfall where a QRunnable's inner QObject signals can be GC-collected before
+    the queued event is delivered to the GUI thread.
+    """
+
+    thumb_ready = pyqtSignal(int, int, str, QIcon)  # gen, index, path, icon
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self._q: queue.Queue = queue.Queue()
+
+    def enqueue(self, gen: int, index: int, path: str) -> None:
+        self._q.put((gen, index, path))
+        if not self.isRunning():
+            self.start()
+
+    def clear(self) -> None:
+        """Drain pending items (called before a new list build)."""
+        while True:
+            try:
+                self._q.get_nowait()
+            except queue.Empty:
+                break
+
+    def run(self) -> None:
+        while True:
+            try:
+                gen, index, path = self._q.get(timeout=0.5)
+            except queue.Empty:
+                break  # nothing left — thread exits; start() will restart it
+
+            img = QImage(path)
+            if img.isNull():
+                icon = QIcon()
+            else:
+                img = img.scaled(
+                    THUMBNAIL_SIZE.width(), THUMBNAIL_SIZE.height(),
+                    Qt.KeepAspectRatio, Qt.SmoothTransformation,
+                )
+                icon = QIcon(QPixmap.fromImage(img))
+
+            self.thumb_ready.emit(gen, index, path, icon)
+
+
+class _PreviewLoader(QThread):
+    """Loads the full-size preview image off the GUI thread."""
+
+    loaded = pyqtSignal(str, QImage)  # path, image
+
+    def __init__(self, path: str, parent=None):
+        super().__init__(parent)
+        self._path = path
+
+    def run(self) -> None:
+        self.loaded.emit(self._path, QImage(self._path))
+
+
+# ──────────────────────────────────────────────────────────────────────
+# PhotoPopup
+# ──────────────────────────────────────────────────────────────────────
+
 class PhotoPopup(QDialog):
     def __init__(self, photo_manager: PhotoManager, parent=None):
         super().__init__(parent)
         self._manager = photo_manager
-        self._photos: List[PhotoInfo] = []
+        self._all_photos: List[PhotoInfo] = []   # full scan result (cached)
+        self._photos: List[PhotoInfo] = []        # after camera filter
         self._current_index: int = -1
+        self._thumb_cache: Dict[str, QIcon] = {}  # path → icon (persistent across rebuilds)
+        self._load_gen: int = 0                   # incremented on each list rebuild
 
         self.setWindowTitle("Camera Photos")
         self.setMinimumSize(1100, 700)
         self.setModal(False)
 
-        # Open at a size that comfortably fits the largest camera image
-        # (VS1/VS2 at 2048×1536 → 900×675 at MAX_DISPLAY_PX=900) plus the
-        # photo list (300 px), toolbar (~44 px), and metadata table (160 px).
-        # Use the available screen area so we don't overflow on smaller screens.
         from PyQt5.QtWidgets import QDesktopWidget
         avail = QDesktopWidget().availableGeometry(self)
         self.resize(
@@ -62,19 +133,15 @@ class PhotoPopup(QDialog):
         )
 
         # Qt.Tool: floating utility window that does NOT deactivate the parent.
-        # A plain QDialog uses Qt.Dialog which participates in the parent's
-        # Win32 activation context — every focus transition between the popup
-        # and the main window sends WM_NCACTIVATE to the main window, which
-        # causes it to repaint its non-client area and can trigger a DWM
-        # compositor reset visible as a "screen disconnected" flash.
-        # WA_ShowWithoutActivating: show() never steals focus, so the main
-        # window stays active even when the popup first appears.
         self.setWindowFlags(Qt.Tool | Qt.WindowTitleHint | Qt.WindowCloseButtonHint)
         self.setAttribute(Qt.WA_ShowWithoutActivating)
 
+        self._thumb_loader = _ThumbnailLoader(self)
+        self._thumb_loader.thumb_ready.connect(self._on_thumb_ready)
+
         self._build_ui()
         self._setup_watcher()
-        self._refresh_list()
+        self._scan_and_filter()
 
     # ------------------------------------------------------------------
     # UI construction
@@ -84,7 +151,6 @@ class PhotoPopup(QDialog):
         root = QVBoxLayout(self)
         root.setContentsMargins(8, 8, 8, 8)
 
-        # Top controls
         toolbar = QHBoxLayout()
         self._prev_btn = QPushButton("◀  Prev")
         self._prev_btn.setFixedWidth(90)
@@ -99,14 +165,14 @@ class PhotoPopup(QDialog):
 
         refresh_btn = QPushButton("Refresh")
         refresh_btn.setFixedWidth(80)
-        refresh_btn.clicked.connect(self._refresh_list)
+        refresh_btn.clicked.connect(self._scan_and_filter)
 
         self._chk_iv3 = QCheckBox("IV3")
         self._chk_vs1 = QCheckBox("VS1")
         self._chk_vs2 = QCheckBox("VS2")
         for chk in (self._chk_iv3, self._chk_vs1, self._chk_vs2):
             chk.setChecked(True)
-            chk.stateChanged.connect(self._refresh_list)
+            chk.stateChanged.connect(self._apply_filter)
 
         toolbar.addWidget(self._prev_btn)
         toolbar.addWidget(self._next_btn)
@@ -118,18 +184,15 @@ class PhotoPopup(QDialog):
         toolbar.addWidget(self._chk_vs1)
         toolbar.addWidget(self._chk_vs2)
 
-        # Splitter: list on left, preview on right
         splitter = QSplitter(Qt.Horizontal)
         splitter.setHandleWidth(4)
 
-        # --- Left: photo list ---
         self._list_widget = QListWidget()
         self._list_widget.setIconSize(THUMBNAIL_SIZE)
         self._list_widget.setSpacing(2)
         self._list_widget.currentRowChanged.connect(self._on_row_changed)
         splitter.addWidget(self._list_widget)
 
-        # --- Right: image + metadata ---
         right_widget = QWidget()
         right_layout = QVBoxLayout(right_widget)
         right_layout.setContentsMargins(4, 0, 0, 0)
@@ -164,11 +227,11 @@ class PhotoPopup(QDialog):
         self._watcher.directoryChanged.connect(self._on_directory_changed)
 
     # ------------------------------------------------------------------
-    # Refresh logic
+    # Scan / filter helpers
     # ------------------------------------------------------------------
 
     def _camera_of(self, path: str) -> str:
-        """Return the camera folder name (IV3/VS1/VS2) the photo belongs to, or ''."""
+        """Return the camera folder name (IV3/VS1/VS2) the photo lives under, or ''."""
         norm = os.path.normcase(os.path.normpath(path))
         for cam in ("IV3", "VS1", "VS2"):
             prefix = os.path.normcase(
@@ -179,7 +242,6 @@ class PhotoPopup(QDialog):
         return ""
 
     def _enabled_cameras(self) -> set:
-        """Return set of camera folder names whose checkbox is checked."""
         result = set()
         for name, chk in (
             ("IV3", self._chk_iv3),
@@ -191,21 +253,44 @@ class PhotoPopup(QDialog):
         return result
 
     @pyqtSlot()
-    def _refresh_list(self) -> None:
-        all_photos = self._manager.scan()
+    def _scan_and_filter(self) -> None:
+        """Full disk scan + filter. Called on open, Refresh button, directory change."""
+        self._all_photos = self._manager.scan()
+        self._apply_filter()
+
+    @pyqtSlot()
+    def _apply_filter(self) -> None:
+        """Re-apply camera checkboxes to the cached scan — no disk I/O."""
         enabled = self._enabled_cameras()
         self._photos = [
-            p for p in all_photos
+            p for p in self._all_photos
             if self._camera_of(p.path) not in ("IV3", "VS1", "VS2")
             or self._camera_of(p.path) in enabled
         ]
+        self._rebuild_list()
+
+    def _rebuild_list(self) -> None:
+        """Repopulate the QListWidget; serve cached thumbnails instantly, queue misses."""
+        self._load_gen += 1
+        gen = self._load_gen
+
+        # Clear the background queue so stale jobs don't run
+        self._thumb_loader.clear()
+
+        self._list_widget.blockSignals(True)
         self._list_widget.clear()
 
-        for info in self._photos:
-            thumb = self._make_thumbnail(info.path)
-            item = QListWidgetItem(thumb, info.display_name)
+        for i, info in enumerate(self._photos):
+            cached = self._thumb_cache.get(info.path)
+            if cached is not None:
+                item = QListWidgetItem(cached, info.display_name)
+            else:
+                item = QListWidgetItem(info.display_name)
+                self._thumb_loader.enqueue(gen, i, info.path)
             item.setToolTip(info.path)
             self._list_widget.addItem(item)
+
+        self._list_widget.blockSignals(False)
 
         count = len(self._photos)
         self._counter_label.setText(f"{count} photo{'s' if count != 1 else ''}")
@@ -218,9 +303,18 @@ class PhotoPopup(QDialog):
 
         self._update_nav_buttons()
 
+    @pyqtSlot(int, int, str, QIcon)
+    def _on_thumb_ready(self, gen: int, index: int, path: str, icon: QIcon) -> None:
+        if gen != self._load_gen:
+            return  # stale result from a previous list build
+        self._thumb_cache[path] = icon
+        item = self._list_widget.item(index)
+        if item and item.toolTip() == path:
+            item.setIcon(icon)
+
     @pyqtSlot(str)
     def _on_directory_changed(self, _path: str) -> None:
-        self._refresh_list()
+        self._scan_and_filter()
 
     # ------------------------------------------------------------------
     # Navigation
@@ -241,9 +335,7 @@ class PhotoPopup(QDialog):
         self._current_index = row
         self._show_photo(self._photos[row])
         self._update_nav_buttons()
-        self._counter_label.setText(
-            f"{row + 1} / {len(self._photos)}"
-        )
+        self._counter_label.setText(f"{row + 1} / {len(self._photos)}")
 
     def _update_nav_buttons(self) -> None:
         self._prev_btn.setEnabled(self._current_index > 0)
@@ -258,24 +350,18 @@ class PhotoPopup(QDialog):
             super().keyPressEvent(event)
 
     # ------------------------------------------------------------------
-    # Photo display
+    # Photo display (off-thread decode)
     # ------------------------------------------------------------------
 
     def _show_photo(self, info: PhotoInfo) -> None:
-        # Load and scale image
-        pixmap = QPixmap(info.path)
-        if pixmap.isNull():
-            self._image_label.setText(f"Cannot load: {info.filename}")
-        else:
-            scaled = pixmap.scaled(
-                MAX_DISPLAY_PX,
-                MAX_DISPLAY_PX,
-                Qt.KeepAspectRatio,
-                Qt.SmoothTransformation,
-            )
-            self._image_label.setPixmap(scaled)
+        self._image_label.setText("Loading…")
 
-        # Populate metadata table
+        loader = _PreviewLoader(info.path, self)
+        loader.loaded.connect(self._on_preview_loaded)
+        loader.finished.connect(loader.deleteLater)
+        loader.start()
+
+        # Populate metadata immediately (no I/O needed)
         self._meta_table.setRowCount(0)
         fields = [
             ("Filename", info.filename),
@@ -286,7 +372,6 @@ class PhotoPopup(QDialog):
         ]
         for key, val in info.extra.items():
             fields.append((key.title(), val))
-
         for label, value in fields:
             if not value:
                 continue
@@ -294,35 +379,35 @@ class PhotoPopup(QDialog):
             self._meta_table.insertRow(row)
             self._meta_table.setItem(row, 0, QTableWidgetItem(label))
             self._meta_table.setItem(row, 1, QTableWidgetItem(value))
-
-        # Add datetime formatted row if available
         if info.datetime_str:
             row = self._meta_table.rowCount()
             self._meta_table.insertRow(row)
             self._meta_table.setItem(row, 0, QTableWidgetItem("Timestamp"))
             self._meta_table.setItem(row, 1, QTableWidgetItem(info.datetime_str))
 
-    # ------------------------------------------------------------------
-    # Thumbnail helper
-    # ------------------------------------------------------------------
-
-    @staticmethod
-    def _make_thumbnail(path: str) -> QIcon:
-        pixmap = QPixmap(path)
-        if pixmap.isNull():
-            return QIcon()
-        thumb = pixmap.scaled(
-            THUMBNAIL_SIZE, Qt.KeepAspectRatio, Qt.SmoothTransformation
+    @pyqtSlot(str, QImage)
+    def _on_preview_loaded(self, path: str, img: QImage) -> None:
+        # Discard if the user has already navigated to a different photo
+        if self._current_index < 0 or self._current_index >= len(self._photos):
+            return
+        if self._photos[self._current_index].path != path:
+            return
+        if img.isNull():
+            self._image_label.setText(f"Cannot load: {os.path.basename(path)}")
+            return
+        img = img.scaled(
+            MAX_DISPLAY_PX, MAX_DISPLAY_PX,
+            Qt.KeepAspectRatio, Qt.SmoothTransformation,
         )
-        return QIcon(thumb)
+        self._image_label.setPixmap(QPixmap.fromImage(img))
 
     # ------------------------------------------------------------------
-    # Public: refresh when a new photo is added
+    # Public
     # ------------------------------------------------------------------
 
     def notify_new_photo(self, path: str) -> None:
-        """Thread-safe: just trigger a refresh (watcher may not catch it fast enough)."""
-        self._refresh_list()
+        """Trigger a re-scan when a new photo arrives."""
+        self._scan_and_filter()
 
     def navigate_to_path(self, path: str) -> None:
         """Select the photo at *path* in the list, refreshing first if not found."""
@@ -336,7 +421,12 @@ class PhotoPopup(QDialog):
 
         idx = _find()
         if idx < 0:
-            self._refresh_list()
+            self._scan_and_filter()
             idx = _find()
         if idx >= 0:
             self._list_widget.setCurrentRow(idx)
+
+    def closeEvent(self, event) -> None:
+        # Let the thumbnail loader drain naturally; clear any pending jobs first
+        self._thumb_loader.clear()
+        event.accept()

@@ -4,19 +4,35 @@ CameraStrip — three stacked camera thumbnail panels on the right side of the H
 Each panel shows the most recent image from one camera sub-folder of the watch
 directory (IV3, VS1, VS2).  Clicking a panel opens the full-size photo viewer
 scrolled to that image.
+
+Images are decoded in a background QThread so loading a large BMP/JPG never
+blocks the GUI event loop (which previously caused partial "half-gray" renders).
 """
 
 import os
 from typing import Callable, Dict, Optional
 
-from PyQt5.QtCore import Qt, pyqtSignal
-from PyQt5.QtGui import QPixmap
+from PyQt5.QtCore import Qt, QThread, pyqtSignal, pyqtSlot
+from PyQt5.QtGui import QImage, QPixmap
 from PyQt5.QtWidgets import QLabel, QSizePolicy, QVBoxLayout, QWidget
 
 from photos.photo_manager import PhotoInfo, PhotoManager
 
 # Sub-folder names inside the watch directory, one per camera
 CAMERAS = ["IV3", "VS1", "VS2"]
+
+
+class _ImageLoader(QThread):
+    """Loads a QImage from disk on a background thread, then emits it."""
+
+    loaded = pyqtSignal(str, QImage)  # path, image
+
+    def __init__(self, path: str, parent=None):
+        super().__init__(parent)
+        self._path = path
+
+    def run(self) -> None:
+        self.loaded.emit(self._path, QImage(self._path))
 
 
 class _ClickableLabel(QLabel):
@@ -48,6 +64,7 @@ class CameraThumbPanel(QWidget):
         self._open_photo_cb = open_photo_cb
         self._current_photo: Optional[PhotoInfo] = None
         self._raw_pixmap: Optional[QPixmap] = None
+        self._loader: Optional[_ImageLoader] = None
 
         self.setAutoFillBackground(True)
         self.setStyleSheet(
@@ -105,14 +122,28 @@ class CameraThumbPanel(QWidget):
     # ------------------------------------------------------------------
 
     def _show(self, info: PhotoInfo) -> None:
+        """Start a background load for *info*; update display when done."""
         self._current_photo = info
-        px = QPixmap(info.path)
-        if px.isNull():
-            self._raw_pixmap = None
-            self._img_label.setPixmap(QPixmap())
-            self._img_label.setText(f"Cannot load\n{info.filename}")
+        self._raw_pixmap = None
+        self._img_label.setText("Loading…")
+
+        # Abandon any in-flight loader — its result will be discarded by
+        # the path check in _on_image_loaded.
+        self._loader = _ImageLoader(info.path, self)
+        self._loader.loaded.connect(self._on_image_loaded)
+        self._loader.finished.connect(self._loader.deleteLater)
+        self._loader.start()
+
+    @pyqtSlot(str, QImage)
+    def _on_image_loaded(self, path: str, img: QImage) -> None:
+        # Discard if a newer load has started since we queued this one
+        if self._current_photo is None or self._current_photo.path != path:
             return
-        self._raw_pixmap = px
+        if img.isNull():
+            self._raw_pixmap = None
+            self._img_label.setText(f"Cannot load\n{os.path.basename(path)}")
+            return
+        self._raw_pixmap = QPixmap.fromImage(img)
         self._img_label.setText("")
         self._rescale()
 
