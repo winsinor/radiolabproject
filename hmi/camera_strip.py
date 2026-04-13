@@ -10,6 +10,7 @@ blocks the GUI event loop (which previously caused partial "half-gray" renders).
 """
 
 import os
+import time
 from typing import Callable, Dict, Optional
 
 from PyQt5.QtCore import Qt, QThread, pyqtSignal, pyqtSlot
@@ -22,6 +23,29 @@ from photos.photo_manager import PhotoInfo, PhotoManager
 CAMERAS = ["IV3", "VS1", "VS2"]
 
 
+def _wait_for_file_stable(path: str, interval: float = 0.1, max_wait: float = 3.0) -> None:
+    """
+    Block (in a background thread) until the file size stops changing.
+
+    Cameras write BMP/JPG files sequentially.  Reading an incomplete file
+    produces a partial image with correct top rows and gray zeros below.
+    Polling the file size is the most reliable cross-platform way to detect
+    write completion without requiring exclusive file locking.
+    """
+    prev_size = -1
+    deadline = time.monotonic() + max_wait
+    while time.monotonic() < deadline:
+        try:
+            size = os.path.getsize(path)
+        except OSError:
+            time.sleep(interval)
+            continue
+        if size > 0 and size == prev_size:
+            return  # stable
+        prev_size = size
+        time.sleep(interval)
+
+
 class _ImageLoader(QThread):
     """Loads a QImage from disk on a background thread, then emits it."""
 
@@ -32,6 +56,7 @@ class _ImageLoader(QThread):
         self._path = path
 
     def run(self) -> None:
+        _wait_for_file_stable(self._path)
         self.loaded.emit(self._path, QImage(self._path))
 
 

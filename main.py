@@ -84,6 +84,9 @@ def build_stylesheet(theme: dict) -> str:
         return ""
     with open(STYLE_TEMPLATE_PATH, "r", encoding="utf-8") as f:
         qss = f.read()
+    # Inject the resources directory path (forward slashes required by Qt QSS url())
+    resources_dir = os.path.join(PROJECT_ROOT, "hmi", "resources").replace("\\", "/")
+    qss = qss.replace("{resources_dir}", resources_dir)
     for key, value in theme.items():
         qss = qss.replace("{" + key + "}", value)
     return qss

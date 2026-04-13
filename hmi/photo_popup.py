@@ -13,6 +13,7 @@ Navigation : arrow keys, Prev/Next buttons.
 import logging
 import os
 import queue
+import time
 from typing import Dict, List, Optional
 
 from PyQt5.QtCore import QFileSystemWatcher, QSize, QThread, Qt, pyqtSignal, pyqtSlot
@@ -39,6 +40,33 @@ logger = logging.getLogger("hmi.photo_popup")
 
 THUMBNAIL_SIZE = QSize(80, 60)
 MAX_DISPLAY_PX = 900  # max edge length for full-size preview
+
+
+# ──────────────────────────────────────────────────────────────────────
+# Shared helper
+# ──────────────────────────────────────────────────────────────────────
+
+def _wait_for_file_stable(path: str, interval: float = 0.1, max_wait: float = 3.0) -> None:
+    """
+    Block (in a background thread) until the file size stops changing.
+
+    Cameras write files sequentially.  Reading an incomplete BMP/JPG
+    produces a partial image with correct pixels at the top and gray
+    zeros below.  Polling the file size detects write completion without
+    requiring exclusive file locking.
+    """
+    prev_size = -1
+    deadline = time.monotonic() + max_wait
+    while time.monotonic() < deadline:
+        try:
+            size = os.path.getsize(path)
+        except OSError:
+            time.sleep(interval)
+            continue
+        if size > 0 and size == prev_size:
+            return  # stable
+        prev_size = size
+        time.sleep(interval)
 
 
 # ──────────────────────────────────────────────────────────────────────
@@ -81,6 +109,7 @@ class _ThumbnailLoader(QThread):
             except queue.Empty:
                 break  # nothing left — thread exits; start() will restart it
 
+            _wait_for_file_stable(path)
             img = QImage(path)
             if img.isNull():
                 icon = QIcon()
@@ -104,6 +133,7 @@ class _PreviewLoader(QThread):
         self._path = path
 
     def run(self) -> None:
+        _wait_for_file_stable(self._path)
         self.loaded.emit(self._path, QImage(self._path))
 
 

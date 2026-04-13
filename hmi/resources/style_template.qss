@@ -182,6 +182,7 @@ QCheckBox::indicator {
 QCheckBox::indicator:checked {
     background: {accent};
     border-color: {accent};
+    image: url({resources_dir}/checkmark_white.svg);
 }
 
 QProgressBar {
