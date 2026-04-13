@@ -69,6 +69,14 @@ def _wait_for_file_stable(path: str, interval: float = 0.5, max_wait: float = 5.
         time.sleep(interval)
 
 
+def _needs_stability_check(path: str, max_age: float = 3.0) -> bool:
+    """Return True only if the file was modified recently enough to still be mid-write."""
+    try:
+        return (time.time() - os.path.getmtime(path)) < max_age
+    except OSError:
+        return True  # can't stat → be safe
+
+
 # ──────────────────────────────────────────────────────────────────────
 # Background image loaders
 # ──────────────────────────────────────────────────────────────────────
@@ -109,7 +117,8 @@ class _ThumbnailLoader(QThread):
             except queue.Empty:
                 break  # nothing left — thread exits; start() will restart it
 
-            _wait_for_file_stable(path)
+            if _needs_stability_check(path):
+                _wait_for_file_stable(path)
             img = QImage(path)
             if img.isNull():
                 icon = QIcon()
@@ -133,8 +142,15 @@ class _PreviewLoader(QThread):
         self._path = path
 
     def run(self) -> None:
-        _wait_for_file_stable(self._path)
-        self.loaded.emit(self._path, QImage(self._path))
+        if _needs_stability_check(self._path):
+            _wait_for_file_stable(self._path)
+        img = QImage(self._path)
+        if not img.isNull() and (img.width() > MAX_DISPLAY_PX or img.height() > MAX_DISPLAY_PX):
+            img = img.scaled(
+                MAX_DISPLAY_PX, MAX_DISPLAY_PX,
+                Qt.KeepAspectRatio, Qt.SmoothTransformation,
+            )
+        self.loaded.emit(self._path, img)
 
 
 class _ScanWorker(QThread):
@@ -161,6 +177,7 @@ class PhotoPopup(QDialog):
         self._all_photos: List[PhotoInfo] = []   # full scan result (cached)
         self._photos: List[PhotoInfo] = []        # after camera filter
         self._current_index: int = -1
+        self._current_path: Optional[str] = None  # path of selected photo (stable across rebuilds)
         self._thumb_cache: Dict[str, QIcon] = {}  # path → icon (persistent across rebuilds)
         self._load_gen: int = 0                   # incremented on each list rebuild
         self._rescan_pending: bool = False         # second scan requested while one is running
@@ -354,11 +371,18 @@ class PhotoPopup(QDialog):
         count = len(self._photos)
         self._counter_label.setText(f"{count} photo{'s' if count != 1 else ''}")
 
-        if self._photos and self._current_index < 0:
-            self._list_widget.setCurrentRow(0)
-        elif self._photos:
-            row = min(self._current_index, count - 1)
-            self._list_widget.setCurrentRow(row)
+        if self._photos:
+            if self._current_path is not None:
+                # Restore the same photo by path — index may have shifted if new
+                # photos were prepended/appended since the last build.
+                for i, info in enumerate(self._photos):
+                    if info.path == self._current_path:
+                        self._list_widget.setCurrentRow(i)
+                        break
+                else:
+                    self._list_widget.setCurrentRow(0)
+            else:
+                self._list_widget.setCurrentRow(0)
 
         self._update_nav_buttons()
 
@@ -392,6 +416,7 @@ class PhotoPopup(QDialog):
         if row < 0 or row >= len(self._photos):
             return
         self._current_index = row
+        self._current_path = self._photos[row].path
         self._show_photo(self._photos[row])
         self._update_nav_buttons()
         self._counter_label.setText(f"{row + 1} / {len(self._photos)}")
@@ -454,10 +479,6 @@ class PhotoPopup(QDialog):
         if img.isNull():
             self._image_label.setText(f"Cannot load: {os.path.basename(path)}")
             return
-        img = img.scaled(
-            MAX_DISPLAY_PX, MAX_DISPLAY_PX,
-            Qt.KeepAspectRatio, Qt.SmoothTransformation,
-        )
         self._image_label.setPixmap(QPixmap.fromImage(img))
 
     # ------------------------------------------------------------------

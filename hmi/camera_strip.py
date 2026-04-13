@@ -46,6 +46,14 @@ def _wait_for_file_stable(path: str, interval: float = 0.5, max_wait: float = 5.
         time.sleep(interval)
 
 
+def _needs_stability_check(path: str, max_age: float = 3.0) -> bool:
+    """Return True only if the file was modified recently enough to still be mid-write."""
+    try:
+        return (time.time() - os.path.getmtime(path)) < max_age
+    except OSError:
+        return True  # can't stat → be safe
+
+
 class _ImageLoader(QThread):
     """Loads a QImage from disk on a background thread, then emits it."""
 
@@ -56,7 +64,8 @@ class _ImageLoader(QThread):
         self._path = path
 
     def run(self) -> None:
-        _wait_for_file_stable(self._path)
+        if _needs_stability_check(self._path):
+            _wait_for_file_stable(self._path)
         self.loaded.emit(self._path, QImage(self._path))
 
 
