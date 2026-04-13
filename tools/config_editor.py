@@ -333,7 +333,6 @@ class ConfigEditor(QMainWindow):
 
         self._tabs.addTab(self._build_plc_tab(), "PLC")
         self._tabs.addTab(self._build_hmi_tab(), "HMI Display")
-        self._tabs.addTab(self._build_ftp_tab(), "FTP")
         self._tabs.addTab(self._build_photos_tab(), "Photos")
 
         # Bottom bar
@@ -441,34 +440,6 @@ class ConfigEditor(QMainWindow):
         vbox.addStretch()
         return w
 
-    def _build_ftp_tab(self):
-        w = QWidget()
-        vbox = QVBoxLayout(w)
-
-        group = QGroupBox("FTP Server")
-        form = QFormLayout(group)
-        self._ftp_enabled = QCheckBox()
-        self._ftp_port = QSpinBox(); self._ftp_port.setRange(1, 65535)
-        root_row, self._ftp_root = _path_row(w, "FTP Root Directory", "Select FTP root folder", is_dir=True)
-        self._ftp_pass_min = QSpinBox(); self._ftp_pass_min.setRange(1024, 65535)
-        self._ftp_pass_max = QSpinBox(); self._ftp_pass_max.setRange(1024, 65535)
-        self._ftp_max_conn = QSpinBox(); self._ftp_max_conn.setRange(1, 200)
-
-        pass_row = QHBoxLayout()
-        pass_row.addWidget(self._ftp_pass_min)
-        pass_row.addWidget(QLabel("—"))
-        pass_row.addWidget(self._ftp_pass_max)
-        pass_row.addStretch()
-
-        form.addRow("Enabled", self._ftp_enabled)
-        form.addRow("Port", self._ftp_port)
-        form.addRow("Root Directory", root_row)
-        form.addRow("Passive Ports", pass_row)
-        form.addRow("Max Connections", self._ftp_max_conn)
-        vbox.addWidget(group)
-        vbox.addStretch()
-        return w
-
     def _build_photos_tab(self):
         w = QWidget()
         vbox = QVBoxLayout(w)
@@ -567,15 +538,6 @@ class ConfigEditor(QMainWindow):
         self._theme_text.set_color(theme.get("text", "#e0e0e0"))
         self._theme_panel.set_color(theme.get("panel_bg", "#0d0d1a"))
 
-        ftp = self._config.get("ftp", {})
-        self._ftp_enabled.setChecked(ftp.get("enabled", True))
-        self._ftp_port.setValue(ftp.get("port", 21))
-        self._ftp_root.setText(ftp.get("root_directory", ""))
-        passive = ftp.get("passive_ports", [60000, 60100])
-        self._ftp_pass_min.setValue(passive[0] if passive else 60000)
-        self._ftp_pass_max.setValue(passive[1] if len(passive) > 1 else 60100)
-        self._ftp_max_conn.setValue(ftp.get("max_connections", 10))
-
         photos = self._config.get("photos", {})
         self._photos_watch.setText(photos.get("watch_directory", ""))
         self._photos_max.setValue(photos.get("max_photos_displayed", 200))
@@ -589,20 +551,19 @@ class ConfigEditor(QMainWindow):
 
     def _connect_change_signals(self):
         for widget in (self._plc_ip, self._hmi_title,
-                       self._ftp_root, self._photos_watch, self._photos_pattern,
+                       self._photos_watch, self._photos_pattern,
                        self._camera_trigger_tag):
             try:
                 widget.textChanged.connect(self._mark_dirty)
             except RuntimeError:
                 pass
         for widget in (self._plc_slot, self._plc_poll, self._hmi_poll,
-                       self._ftp_port, self._ftp_pass_min, self._ftp_pass_max,
-                       self._ftp_max_conn, self._photos_max):
+                       self._photos_max):
             try:
                 widget.valueChanged.connect(self._mark_dirty)
             except RuntimeError:
                 pass
-        for widget in (self._hmi_fullscreen, self._ftp_enabled):
+        for widget in (self._hmi_fullscreen,):
             try:
                 widget.stateChanged.connect(self._mark_dirty)
             except RuntimeError:
@@ -637,14 +598,6 @@ class ConfigEditor(QMainWindow):
             },
             # Diagram section is owned exclusively by the diagram editor — pass through unchanged.
             "diagram": self._config.get("hmi", {}).get("diagram", {}),
-        }
-
-        cfg["ftp"] = {
-            "enabled": self._ftp_enabled.isChecked(),
-            "port": self._ftp_port.value(),
-            "root_directory": self._ftp_root.text().strip(),
-            "passive_ports": [self._ftp_pass_min.value(), self._ftp_pass_max.value()],
-            "max_connections": self._ftp_max_conn.value(),
         }
 
         cfg["photos"] = {

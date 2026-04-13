@@ -30,7 +30,7 @@ from PyQt5.QtWidgets import (
     QWidget,
 )
 
-from ftp.photo_manager import PhotoInfo, PhotoManager
+from photos.photo_manager import PhotoInfo, PhotoManager
 
 logger = logging.getLogger("hmi.photo_popup")
 
@@ -275,7 +275,7 @@ class PhotoPopup(QDialog):
         return QIcon(thumb)
 
     # ------------------------------------------------------------------
-    # Public: called from FTP on_file_received to add a single new photo
+    # Public: refresh when a new photo is added
     # ------------------------------------------------------------------
 
     def notify_new_photo(self, path: str) -> None:

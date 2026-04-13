@@ -53,7 +53,7 @@ from PyQt5.QtWidgets import (
     QWidget,
 )
 
-from ftp.photo_manager import PhotoManager
+from photos.photo_manager import PhotoManager
 from utils.usb_detector import DriveInfo, get_removable_drives
 
 logger = logging.getLogger("hmi.export_dialog")

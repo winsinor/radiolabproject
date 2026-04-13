@@ -35,7 +35,7 @@ from PyQt5.QtWidgets import (
 
 from hmi.camera_strip import CameraStrip
 
-from ftp.photo_manager import PhotoManager
+from photos.photo_manager import PhotoManager
 from hmi.export_dialog import ExportDialog
 from hmi.photo_popup import PhotoPopup
 from hmi.plc_panel import PLCPanel
@@ -235,12 +235,6 @@ class MainWindow(QMainWindow):
         )
         dlg.setStyleSheet(self.styleSheet())
         dlg.exec_()
-
-    def notify_new_photo(self, path: str) -> None:
-        """Called (via signal) when FTP server receives a new photo."""
-        if self._popup is not None and self._popup.isVisible():
-            self._popup.notify_new_photo(path)
-        self._camera_strip.notify_new_photo(path)
 
     def _open_photo_at(self, path: str) -> None:
         """Open the photo viewer and jump to a specific image."""

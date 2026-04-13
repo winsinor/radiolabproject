@@ -1,10 +1,9 @@
 """
 CameraStrip — three stacked camera thumbnail panels on the right side of the HMI.
 
-Each panel shows the most recent image from one camera sub-folder of the FTP root
-(IV3, VS1, VS2).  Clicking a panel opens the full-size photo viewer scrolled to
-that image.  When the FTP server delivers a new file the matching panel updates
-immediately without a full directory scan.
+Each panel shows the most recent image from one camera sub-folder of the watch
+directory (IV3, VS1, VS2).  Clicking a panel opens the full-size photo viewer
+scrolled to that image.
 """
 
 import os
@@ -14,9 +13,9 @@ from PyQt5.QtCore import Qt, pyqtSignal
 from PyQt5.QtGui import QPixmap
 from PyQt5.QtWidgets import QLabel, QSizePolicy, QVBoxLayout, QWidget
 
-from ftp.photo_manager import PhotoInfo, PhotoManager
+from photos.photo_manager import PhotoInfo, PhotoManager
 
-# Sub-folder names inside the FTP root, one per camera
+# Sub-folder names inside the watch directory, one per camera
 CAMERAS = ["IV3", "VS1", "VS2"]
 
 
@@ -98,7 +97,7 @@ class CameraThumbPanel(QWidget):
             self._img_label.setText("No image")
 
     def show_photo(self, info: PhotoInfo) -> None:
-        """Display a specific photo immediately (e.g. just received via FTP)."""
+        """Display a specific photo immediately."""
         self._show(info)
 
     # ------------------------------------------------------------------
@@ -167,24 +166,6 @@ class CameraStrip(QWidget):
             )
             layout.addWidget(panel, 1)
             self._panels[camera] = panel
-
-    def notify_new_photo(self, path: str) -> None:
-        """Called when FTP delivers a new file.  Updates the matching camera panel."""
-        norm = os.path.normcase(os.path.normpath(path))
-        for camera, panel in self._panels.items():
-            cam_dir = os.path.normcase(
-                os.path.normpath(
-                    os.path.join(self._photo_manager.watch_directory, camera)
-                )
-            )
-            # Match if the file is anywhere inside this camera's sub-folder
-            if norm.startswith(cam_dir + os.sep) or norm == cam_dir:
-                info = self._photo_manager.parse_filename(path)
-                panel.show_photo(info)
-                return
-        # Unknown camera folder — refresh all panels from disk
-        for panel in self._panels.values():
-            panel.load_latest()
 
     def refresh_all(self) -> None:
         """Re-scan every camera folder and display the most recent image."""

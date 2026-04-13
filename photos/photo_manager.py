@@ -1,5 +1,5 @@
 """
-PhotoManager — discovers and parses photo files deposited by cameras via FTP.
+PhotoManager — discovers and parses photo files deposited by cameras.
 
 File naming convention for Keyence cameras (configurable via regex in config.json):
   <CAMERA>_<YYYYMMDD>_<HHMMSS>_<PARTID>.<ext>
@@ -16,7 +16,7 @@ from typing import Dict, List, Optional
 
 from utils.logger import setup_logger
 
-logger = setup_logger("hmi.ftp.photo_manager")
+logger = setup_logger("photos.photo_manager")
 
 IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".bmp", ".png", ".tif", ".tiff"}
 
@@ -95,7 +95,7 @@ class PhotoManager:
         return self._parse(best_path) if best_path else None
 
     def parse_filename(self, path: str) -> PhotoInfo:
-        """Public single-file parse (used by FTP on_file_received callback)."""
+        """Parse a single file path into a PhotoInfo."""
         return self._parse(path)
 
     # ------------------------------------------------------------------

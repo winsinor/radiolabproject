@@ -5,11 +5,10 @@ Startup sequence:
   1. Load config.json
   2. Normalise tag entries (plain strings → dicts with label)
   3. Build and apply themed stylesheet from style_template.qss
-  4. Start the FTP server (daemon thread)
-  5. Create the Qt application and MainWindow
-  6. Start the PLCPoller (QThread) and connect its signals
-  7. Enter the Qt event loop
-  8. On exit: stop PLCPoller cleanly
+  4. Create the Qt application and MainWindow
+  5. Start the PLCPoller (QThread) and connect its signals
+  6. Enter the Qt event loop
+  7. On exit: stop PLCPoller cleanly
 
 Run:
   python main.py
@@ -31,8 +30,7 @@ os.environ.setdefault("QT_OPENGL", "software")
 
 from PyQt5.QtWidgets import QApplication
 
-from ftp.photo_manager import PhotoManager
-from ftp.server import FTPServer
+from photos.photo_manager import PhotoManager
 from hmi.main_window import MainWindow
 from plc.client import PLCClient
 from plc.poller import PLCPoller
@@ -96,7 +94,6 @@ def main() -> None:
 
     cfg = load_config()
     plc_cfg   = cfg["plc"]
-    ftp_cfg   = cfg["ftp"]
     hmi_cfg   = cfg["hmi"]
     photo_cfg = cfg["photos"]
 
@@ -163,31 +160,13 @@ def main() -> None:
         bit_names.append(camera_trigger_tag)
 
     # ------------------------------------------------------------------
-    # 1. FTP server
+    # 1. Photo manager
     # ------------------------------------------------------------------
     photo_manager = PhotoManager(
         watch_directory=photo_cfg["watch_directory"],
         filename_pattern=photo_cfg.get("filename_pattern", ""),
         max_photos=photo_cfg.get("max_photos_displayed", 200),
     )
-
-    ftp_server = None
-    if ftp_cfg.get("enabled", True):
-        ftp_server = FTPServer(
-            root_directory=ftp_cfg["root_directory"],
-            port=ftp_cfg.get("port", 21),
-            passive_ports=tuple(ftp_cfg.get("passive_ports", [60000, 60100])),
-            max_connections=ftp_cfg.get("max_connections", 10),
-            on_file_received=None,  # wired after window exists
-        )
-        try:
-            ftp_server.start()
-        except OSError:
-            # Port already in use — logged in detail by FTPServer.start().
-            # The HMI can still run for PLC monitoring; cameras just won't upload
-            # until the port conflict is resolved and the HMI is restarted.
-            logger.warning("FTP server could not start — HMI continuing without FTP.")
-            ftp_server = None
 
     # ------------------------------------------------------------------
     # 2. Qt application
@@ -231,10 +210,6 @@ def main() -> None:
         camera_strip_trigger_tag=camera_trigger_tag,
     )
 
-    # Wire FTP callback now that the window exists (avoids race condition)
-    if ftp_server is not None:
-        ftp_server.on_file_received = window.notify_new_photo
-
     # ------------------------------------------------------------------
     # 5. PLC poller
     # ------------------------------------------------------------------
@@ -251,11 +226,7 @@ def main() -> None:
     poller.connection_status.connect(window.on_connection_status)
     poller.start()
 
-    logger.info(
-        "HMI ready — PLC: %s  FTP port: %d",
-        plc_cfg["ip_address"],
-        ftp_cfg.get("port", 21),
-    )
+    logger.info("HMI ready — PLC: %s", plc_cfg["ip_address"])
 
     # ------------------------------------------------------------------
     # 6. Run event loop
@@ -268,8 +239,6 @@ def main() -> None:
     logger.info("Shutting down…")
     poller.stop()
     poller.wait(3000)
-    if ftp_server is not None:
-        ftp_server.stop()
     plc_client.close()
     logger.info("=== Machine HMI stopped ===")
     sys.exit(exit_code)
