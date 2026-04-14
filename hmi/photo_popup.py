@@ -476,9 +476,11 @@ class PhotoPopup(QDialog):
     @pyqtSlot(str, QImage)
     def _on_preview_loaded(self, path: str, img: QImage) -> None:
         # Discard if the user has already navigated to a different photo
-        if self._current_index < 0 or self._current_index >= len(self._photos):
+        try:
+            current = self._photos[self._current_index]
+        except IndexError:
             return
-        if self._photos[self._current_index].path != path:
+        if current.path != path:
             return
         if img.isNull():
             self._image_label.setText(f"Cannot load: {os.path.basename(path)}")

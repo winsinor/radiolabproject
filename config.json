@@ -78,7 +78,7 @@
     }
   },
   "photos": {
-    "watch_directory": "C:\\FTPRoot",
+    "watch_directory": "C:\\MachinePhotos",
     "max_photos_displayed": 200,
     "filename_pattern": "(?P<camera>[A-Za-z0-9]+)_(?P<date>\\d{8})_(?P<time>\\d{6})_(?P<part>[^.]+)"
   }

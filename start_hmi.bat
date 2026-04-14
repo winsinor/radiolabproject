@@ -17,16 +17,6 @@ if exist "%~dp0.venv\Scripts\python.exe" (
 )
 
 :retry
-:: Free port 21 if anything is still holding it from a previous run.
-:: netstat finds the PID listening on :21, taskkill ends that process.
-echo Checking port 21...
-for /f "tokens=5" %%P in ('netstat -ano 2^>nul ^| findstr " :21 " ^| findstr "LISTENING"') do (
-    echo Releasing port 21 held by PID %%P
-    taskkill /F /PID %%P >nul 2>&1
-)
-:: Give Windows 2 seconds to fully release the socket before we bind it again
-timeout /t 2 /nobreak >nul
-
 echo Starting Machine HMI...
 %PYTHON% main.py
 

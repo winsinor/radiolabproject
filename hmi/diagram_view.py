@@ -157,7 +157,7 @@ class NumPadDialog(QDialog):
             self._result = int(self._display.text())
             self.accept()
         except ValueError:
-            pass
+            pass  # Non-numeric input — keep dialog open, user must correct it
 
     def result_value(self) -> Optional[int]:
         return self._result

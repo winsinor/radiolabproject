@@ -619,8 +619,9 @@ class ConfigEditor(QMainWindow):
         dest = os.path.join(backup_dir, f"config_{ts}.json")
         try:
             shutil.copy2(config_path, dest)
-        except Exception:
-            pass  # Backup failure should not block saving
+        except Exception as exc:
+            import logging
+            logging.getLogger("hmi.config_editor").warning("Config backup failed: %s", exc)
 
     def save_config(self):
         if not self._plc_ip.text().strip():
