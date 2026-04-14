@@ -162,6 +162,28 @@ def main() -> None:
     if camera_trigger_tag and camera_trigger_tag not in bit_names:
         bit_names.append(camera_trigger_tag)
 
+    # Camera vision-status tags (one per camera, BOOL reads)
+    camera_status_tags: dict = hmi_cfg.get("camera_status_tags", {})
+    for tag in camera_status_tags.values():
+        if tag and tag not in bit_names:
+            bit_names.append(tag)
+
+    # Bypass mode state tag (BOOL read)
+    bypass_state_tag = hmi_cfg.get("bypass_state_tag", "")
+    if bypass_state_tag and bypass_state_tag not in bit_names:
+        bit_names.append(bypass_state_tag)
+
+    # Batch report trigger tag (BOOL read, oneshot)
+    batch_report_cfg = hmi_cfg.get("batch_report", {})
+    batch_end_tag = batch_report_cfg.get("trigger_tag", "")
+    if batch_end_tag and batch_end_tag not in bit_names:
+        bit_names.append(batch_end_tag)
+    # Also register any PLC tags referenced in the report rows
+    for row in batch_report_cfg.get("rows", []):
+        for t in ([row.get("tag")] + list(row.get("vars", {}).values())):
+            if t and t not in dint_names and t not in string_names:
+                dint_names.append(t)
+
     # ------------------------------------------------------------------
     # 1. Photo manager
     # ------------------------------------------------------------------
@@ -211,6 +233,12 @@ def main() -> None:
         theme=theme,
         project_root=PROJECT_ROOT,
         camera_strip_trigger_tag=camera_trigger_tag,
+        camera_status_tags=camera_status_tags,
+        bypass_write_tag=hmi_cfg.get("bypass_write_tag", ""),
+        bypass_state_tag=bypass_state_tag,
+        pin_tag=hmi_cfg.get("admin_pin_tag", ""),
+        plc_client=plc_client,
+        batch_report_cfg=batch_report_cfg if batch_report_cfg else None,
     )
 
     # ------------------------------------------------------------------

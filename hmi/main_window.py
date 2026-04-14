@@ -23,9 +23,11 @@ from typing import Any, Callable, Dict, List, Optional
 
 from PyQt5.QtCore import Qt
 from PyQt5.QtWidgets import (
+    QDialog,
     QHBoxLayout,
     QLabel,
     QMainWindow,
+    QMessageBox,
     QPushButton,
     QScrollArea,
     QSizePolicy,
@@ -57,14 +59,40 @@ class MainWindow(QMainWindow):
         theme: Optional[dict] = None,
         project_root: str = "",
         camera_strip_trigger_tag: str = "",
+        camera_status_tags: Optional[Dict[str, str]] = None,
+        bypass_write_tag: str = "",
+        bypass_state_tag: str = "",
+        pin_tag: str = "",
+        plc_client=None,
+        batch_report_cfg: Optional[dict] = None,
     ):
         super().__init__()
         self._photo_manager = photo_manager
         self._popup: Optional[PhotoPopup] = None
         self._diagram_view = None
         self._project_root = project_root
+        self._write_callback = write_callback
         self._camera_strip_trigger_tag = camera_strip_trigger_tag
         self._camera_tag_prev: bool = False
+        self._camera_status_tags: Dict[str, str] = camera_status_tags or {}
+        self._bypass_write_tag = bypass_write_tag
+        self._bypass_state_tag = bypass_state_tag
+        self._bypass_active: bool = False
+        self._pin_tag = pin_tag
+        self._plc_client = plc_client
+        self._admin_session: bool = False
+
+        # Batch report
+        self._batch_formatter = None
+        self._batch_end_tag: str = ""
+        self._batch_end_prev: bool = False
+        if batch_report_cfg:
+            from utils.batch_report import BatchReportFormatter
+            self._batch_formatter = BatchReportFormatter(
+                output_directory=batch_report_cfg.get("output_directory", "C:\\MachineReports"),
+                rows_config=batch_report_cfg.get("rows", []),
+            )
+            self._batch_end_tag = batch_report_cfg.get("trigger_tag", "")
 
         self.setWindowTitle(title)
 
@@ -88,6 +116,13 @@ class MainWindow(QMainWindow):
         self._conn_label.setObjectName("conn_err")
         self._conn_label.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
 
+        # Bypass / Inspection mode toggle (admin-protected)
+        self._bypass_btn = QPushButton("✓ INSPECTION")
+        self._bypass_btn.setFixedWidth(130)
+        self._bypass_btn.setToolTip("Toggle between Inspection and Bypass mode (admin required)")
+        self._bypass_btn.clicked.connect(self._toggle_bypass)
+        self._update_bypass_btn()
+
         photos_btn = QPushButton("PHOTOS")
         photos_btn.setObjectName("photos_btn")
         photos_btn.clicked.connect(self._open_photos)
@@ -98,17 +133,27 @@ class MainWindow(QMainWindow):
 
         edit_btn = QPushButton("EDIT DIAGRAM")
         edit_btn.setObjectName("edit_diagram_btn")
-        edit_btn.setToolTip("Open the visual diagram editor")
+        edit_btn.setToolTip("Open the visual diagram editor (admin required)")
         edit_btn.clicked.connect(self._open_diagram_editor)
+
+        self._login_btn = QPushButton("LOGIN")
+        self._login_btn.setFixedWidth(90)
+        self._login_btn.setToolTip("Admin login")
+        self._login_btn.clicked.connect(self._on_login)
+        self._update_login_btn()
 
         header.addWidget(title_label, 1)
         header.addWidget(self._conn_label)
         header.addSpacing(16)
+        header.addWidget(self._bypass_btn)
+        header.addSpacing(8)
         header.addWidget(photos_btn)
         header.addSpacing(8)
         header.addWidget(export_btn)
         header.addSpacing(8)
         header.addWidget(edit_btn)
+        header.addSpacing(8)
+        header.addWidget(self._login_btn)
 
         root_layout.addLayout(header)
 
@@ -193,6 +238,32 @@ class MainWindow(QMainWindow):
                 self._camera_strip.refresh_all()
             self._camera_tag_prev = cam_now
 
+        # Vision status indicators — one per camera
+        for camera, tag in self._camera_status_tags.items():
+            if tag:
+                val = tag_values.get(tag)
+                if val is not None:
+                    self._camera_strip.set_camera_status(camera, bool(val))
+
+        # Bypass state
+        if self._bypass_state_tag:
+            val = tag_values.get(self._bypass_state_tag)
+            if val is not None:
+                new_bypass = bool(val)
+                if new_bypass != self._bypass_active:
+                    self._bypass_active = new_bypass
+                    self._update_bypass_btn()
+
+        # Batch report — rising edge of trigger tag
+        if self._batch_end_tag and self._batch_formatter:
+            batch_now = bool(tag_values.get(self._batch_end_tag, False))
+            if batch_now and not self._batch_end_prev:
+                try:
+                    self._batch_formatter.write(tag_values)
+                except Exception as exc:
+                    logger.warning("Batch report write failed: %s", exc)
+            self._batch_end_prev = batch_now
+
     def on_connection_status(self, connected: bool) -> None:
         if connected:
             self._conn_label.setText("● PLC Connected")
@@ -226,6 +297,8 @@ class MainWindow(QMainWindow):
         dlg.exec_()
 
     def _open_diagram_editor(self) -> None:
+        if not self._require_admin():
+            return
         from hmi.diagram_editor import DiagramEditorDialog
         config_path = os.path.join(self._project_root, "config.json")
         dlg = DiagramEditorDialog(
@@ -235,6 +308,85 @@ class MainWindow(QMainWindow):
         )
         dlg.setStyleSheet(self.styleSheet())
         dlg.exec_()
+
+    # ------------------------------------------------------------------
+    # Admin / login
+    # ------------------------------------------------------------------
+
+    def _require_admin(self) -> bool:
+        """Return True if already admin or if the user passes the PIN check."""
+        if self._admin_session:
+            return True
+        if not self._pin_tag:
+            return True  # no PIN configured — open access
+        return self._prompt_pin()
+
+    def _on_login(self) -> None:
+        if self._admin_session:
+            self._admin_session = False
+            self._update_login_btn()
+            return
+        self._prompt_pin()
+
+    def _prompt_pin(self) -> bool:
+        from hmi.pin_dialog import PinDialog
+        dlg = PinDialog(self)
+        dlg.setStyleSheet(self.styleSheet())
+        if dlg.exec_() != QDialog.Accepted:
+            return False
+        entered = dlg.entered_pin()
+        if not self._plc_client:
+            QMessageBox.warning(self, "PIN Error", "PLC client not available.")
+            return False
+        stored = self._plc_client.read_tags([self._pin_tag]).get(self._pin_tag)
+        if stored is None:
+            QMessageBox.warning(self, "PIN Error",
+                                "Cannot read PIN from PLC.\nCheck PLC connection.")
+            return False
+        if str(entered).strip() == str(stored).strip():
+            self._admin_session = True
+            self._update_login_btn()
+            return True
+        QMessageBox.warning(self, "Access Denied", "Incorrect PIN.")
+        return False
+
+    def _update_login_btn(self) -> None:
+        if self._admin_session:
+            self._login_btn.setText("● ADMIN")
+            self._login_btn.setStyleSheet(
+                "background: #1b5e20; color: #a5d6a7; border-color: #388e3c; "
+                "font-weight: bold;"
+            )
+            self._login_btn.setToolTip("Logged in as admin — click to log out")
+        else:
+            self._login_btn.setText("LOGIN")
+            self._login_btn.setStyleSheet("")
+            self._login_btn.setToolTip("Admin login")
+
+    # ------------------------------------------------------------------
+    # Bypass toggle
+    # ------------------------------------------------------------------
+
+    def _toggle_bypass(self) -> None:
+        if not self._require_admin():
+            return
+        if not self._bypass_write_tag:
+            return
+        self._write_callback(self._bypass_write_tag, not self._bypass_active)
+
+    def _update_bypass_btn(self) -> None:
+        if self._bypass_active:
+            self._bypass_btn.setText("⚠ BYPASS")
+            self._bypass_btn.setStyleSheet(
+                "background: #e65100; color: #ffe0b2; border-color: #bf360c; "
+                "font-weight: bold;"
+            )
+        else:
+            self._bypass_btn.setText("✓ INSPECTION")
+            self._bypass_btn.setStyleSheet(
+                "background: #1b5e20; color: #a5d6a7; border-color: #388e3c; "
+                "font-weight: bold;"
+            )
 
     def _open_photo_at(self, path: str) -> None:
         """Open the photo viewer and jump to a specific image."""

@@ -30,6 +30,33 @@
     "title": "Machine HMI",
     "poll_display_interval_ms": 500,
     "camera_strip_trigger_tag": "Program.UpdateCameraStrip",
+    "camera_status_tags": {
+      "IV3": "",
+      "VS1": "",
+      "VS2": ""
+    },
+    "bypass_write_tag": "",
+    "bypass_state_tag": "",
+    "admin_pin_tag": "",
+    "batch_report": {
+      "output_directory": "C:\\MachineReports",
+      "trigger_tag": "",
+      "rows": [
+        {"label": "Total Inspected",                "tag": ""},
+        {"label": "Total Passed",                   "tag": ""},
+        {"label": "Total Defects",                  "tag": ""},
+        {"label": "PIBA Insertion Defects",         "tag": ""},
+        {"label": "Damaged Fins Defects",           "tag": ""},
+        {"label": "Improper Straw Position Defects","tag": ""},
+        {"label": "Reject Rate (%)",
+         "formula": "round(defects / inspected * 100, 2) if inspected else 0",
+         "vars":    {"defects": "", "inspected": ""},
+         "format":  ".2f"},
+        {"label": "Batch ID",                       "tag": ""},
+        {"label": "Product Code",                   "tag": ""},
+        {"label": "Operator Notes",                 "static": ""}
+      ]
+    },
     "theme": {
       "background": "#1a1a2e",
       "accent":     "#00bcd4",

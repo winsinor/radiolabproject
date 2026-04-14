@@ -11,11 +11,11 @@ blocks the GUI event loop (which previously caused partial "half-gray" renders).
 
 import os
 import time
-from typing import Callable, Dict, Optional
+from typing import Callable, Dict, List, Optional
 
 from PyQt5.QtCore import Qt, QThread, pyqtSignal, pyqtSlot
 from PyQt5.QtGui import QImage, QPixmap
-from PyQt5.QtWidgets import QLabel, QSizePolicy, QVBoxLayout, QWidget
+from PyQt5.QtWidgets import QHBoxLayout, QLabel, QSizePolicy, QVBoxLayout, QWidget
 
 from photos.photo_manager import PhotoInfo, PhotoManager
 
@@ -110,13 +110,29 @@ class CameraThumbPanel(QWidget):
         layout.setContentsMargins(4, 4, 4, 4)
         layout.setSpacing(2)
 
+        # ---- Header: camera name (left) + vision status (right) ----
+        header_w = QWidget()
+        header_w.setFixedHeight(22)
+        header_w.setStyleSheet("background: transparent;")
+        header_layout = QHBoxLayout(header_w)
+        header_layout.setContentsMargins(0, 0, 0, 0)
+        header_layout.setSpacing(4)
+
         title = QLabel(camera_name)
-        title.setAlignment(Qt.AlignCenter)
-        title.setFixedHeight(22)
         title.setStyleSheet(
             "font-weight: bold; font-size: 13px; color: #00bcd4; "
             "background: transparent; border: none;"
         )
+
+        self._status_label = QLabel("● --")
+        self._status_label.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+        self._status_label.setStyleSheet(
+            "font-size: 11px; color: #666666; background: transparent; border: none;"
+        )
+
+        header_layout.addWidget(title)
+        header_layout.addStretch()
+        header_layout.addWidget(self._status_label)
 
         self._img_label = _ClickableLabel("No image")
         self._img_label.setAlignment(Qt.AlignCenter)
@@ -127,7 +143,7 @@ class CameraThumbPanel(QWidget):
         )
         self._img_label.clicked.connect(self._on_click)
 
-        layout.addWidget(title)
+        layout.addWidget(header_w)
         layout.addWidget(self._img_label, 1)
 
         self.load_latest()
@@ -135,6 +151,24 @@ class CameraThumbPanel(QWidget):
     # ------------------------------------------------------------------
     # Public
     # ------------------------------------------------------------------
+
+    def set_status(self, is_running: Optional[bool]) -> None:
+        """Update the vision-system status indicator for this camera panel."""
+        if is_running is True:
+            self._status_label.setText("● RUN")
+            self._status_label.setStyleSheet(
+                "font-size: 11px; color: #00e676; background: transparent; border: none;"
+            )
+        elif is_running is False:
+            self._status_label.setText("● FAULT")
+            self._status_label.setStyleSheet(
+                "font-size: 11px; color: #ef5350; background: transparent; border: none;"
+            )
+        else:
+            self._status_label.setText("● --")
+            self._status_label.setStyleSheet(
+                "font-size: 11px; color: #666666; background: transparent; border: none;"
+            )
 
     def load_latest(self) -> None:
         """Scan the camera folder and display the most recent image."""
@@ -244,3 +278,9 @@ class CameraStrip(QWidget):
         """Re-scan every camera folder and display the most recent image."""
         for panel in self._panels.values():
             panel.load_latest()
+
+    def set_camera_status(self, camera: str, is_running: Optional[bool]) -> None:
+        """Update the vision-status indicator for one camera panel."""
+        panel = self._panels.get(camera)
+        if panel is not None:
+            panel.set_status(is_running)
