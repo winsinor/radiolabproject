@@ -63,6 +63,11 @@ class PLCPoller(QThread):
             self.tags_updated.emit(tag_values)
 
             elapsed = time.monotonic() - start
+            if elapsed > self.poll_interval_s * 1.5:
+                logger.debug(
+                    "Poll overrun: %.2f s elapsed (interval %.2f s)",
+                    elapsed, self.poll_interval_s,
+                )
             sleep_time = max(0.0, self.poll_interval_s - elapsed)
             # Sleep in small increments so stop() is responsive
             slept = 0.0

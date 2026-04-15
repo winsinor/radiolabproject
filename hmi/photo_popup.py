@@ -397,6 +397,8 @@ class PhotoPopup(QDialog):
     def _on_thumb_ready(self, gen: int, index: int, path: str, icon: QIcon) -> None:
         if gen != self._load_gen:
             return  # stale result from a previous list build
+        if len(self._thumb_cache) >= 200:
+            self._thumb_cache.clear()
         self._thumb_cache[path] = icon
         item = self._list_widget.item(index)
         if item and item.toolTip() == path:

@@ -264,6 +264,11 @@ class MainWindow(QMainWindow):
                     self._batch_formatter.write(tag_values)
                 except Exception as exc:
                     logger.warning("Batch report write failed: %s", exc)
+                    QMessageBox.warning(
+                        self, "Batch Report Failed",
+                        f"Could not write batch report:\n{exc}\n\n"
+                        "Check the output directory is accessible.",
+                    )
             self._batch_end_prev = batch_now
 
     def on_connection_status(self, connected: bool) -> None:
@@ -376,7 +381,13 @@ class MainWindow(QMainWindow):
             return
         if not self._bypass_write_tag:
             return
-        self._write_callback(self._bypass_write_tag, not self._bypass_active)
+        ok = self._write_callback(self._bypass_write_tag, not self._bypass_active)
+        if not ok:
+            QMessageBox.warning(
+                self, "Write Failed",
+                "Could not update bypass mode.\nCheck PLC connection.",
+            )
+        # Do not update _bypass_active here — let the next PLC poll confirm the state.
 
     def _update_bypass_btn(self) -> None:
         if self._bypass_active:

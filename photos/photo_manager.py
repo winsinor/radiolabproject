@@ -12,7 +12,7 @@ PhotoInfo is a dataclass carrying the parsed metadata plus the full file path.
 import os
 import re
 from dataclasses import dataclass, field
-from typing import Dict, List, Optional
+from typing import Dict, List, Optional, Tuple
 
 from utils.logger import setup_logger
 
@@ -89,6 +89,10 @@ class PhotoManager:
         self.watch_directory = watch_directory
         self.max_photos = max_photos
         self._pattern = re.compile(filename_pattern, re.IGNORECASE) if filename_pattern else None
+        # Cache: folder path → (folder_mtime, PhotoInfo or None)
+        self._latest_cache: Dict[str, Tuple[float, Optional["PhotoInfo"]]] = {}
+        if not os.path.isdir(watch_directory):
+            logger.warning("Watch directory not found at startup: %s", watch_directory)
 
     # ------------------------------------------------------------------
     # Public API
@@ -111,9 +115,22 @@ class PhotoManager:
         return photos[: self.max_photos]
 
     def latest_in(self, directory: str) -> Optional[PhotoInfo]:
-        """Return the most recently modified image anywhere under *directory*, or None."""
+        """Return the most recently modified image anywhere under *directory*, or None.
+
+        Results are cached by the directory's own mtime so repeated calls on an
+        unchanged folder return immediately (O(1)) instead of re-walking the tree.
+        """
         if not os.path.isdir(directory):
             return None
+
+        try:
+            dir_mtime = os.path.getmtime(directory)
+        except OSError:
+            dir_mtime = -1.0
+
+        cached = self._latest_cache.get(directory)
+        if cached is not None and cached[0] == dir_mtime:
+            return cached[1]
 
         best_path: Optional[str] = None
         best_mtime: float = -1.0
@@ -132,7 +149,9 @@ class PhotoManager:
                     best_mtime = mtime
                     best_path = path
 
-        return self._parse(best_path) if best_path else None
+        result = self._parse(best_path) if best_path else None
+        self._latest_cache[directory] = (dir_mtime, result)
+        return result
 
     def parse_filename(self, path: str) -> PhotoInfo:
         """Parse a single file path into a PhotoInfo."""

@@ -49,8 +49,25 @@ def load_config() -> dict:
     if not os.path.isfile(CONFIG_PATH):
         logger.error("config.json not found at %s", CONFIG_PATH)
         sys.exit(1)
-    with open(CONFIG_PATH, "r", encoding="utf-8") as f:
-        return json.load(f)
+    try:
+        with open(CONFIG_PATH, "r", encoding="utf-8") as f:
+            cfg = json.load(f)
+    except json.JSONDecodeError as exc:
+        logger.error("config.json is malformed: %s", exc)
+        sys.exit(1)
+    # Validate required keys so later code gets a clear error instead of KeyError
+    missing = []
+    for section, keys in (("plc", ["ip_address"]), ("hmi", []), ("photos", ["watch_directory"])):
+        if section not in cfg:
+            missing.append(section)
+            continue
+        for key in keys:
+            if key not in cfg[section]:
+                missing.append(f"{section}.{key}")
+    if missing:
+        logger.error("config.json is missing required fields: %s", ", ".join(missing))
+        sys.exit(1)
+    return cfg
 
 
 def normalise_tag_entry(entry) -> dict:
@@ -212,11 +229,12 @@ def main() -> None:
         slot=plc_cfg.get("slot", 0),
     )
 
-    def write_tag(tag: str, value: Any) -> None:
-        """Called from the GUI thread when the user writes a tag."""
+    def write_tag(tag: str, value: Any) -> bool:
+        """Called from the GUI thread when the user writes a tag. Returns True on success."""
         ok = plc_client.write_tag(tag, value)
         if not ok:
             logger.warning("Write failed: %s = %r", tag, value)
+        return ok
 
     # ------------------------------------------------------------------
     # 4. MainWindow
