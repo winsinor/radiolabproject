@@ -116,11 +116,12 @@ class MainWindow(QMainWindow):
         self._conn_label.setObjectName("conn_err")
         self._conn_label.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
 
-        # Bypass / Inspection mode toggle (admin-protected)
+        # Bypass / Inspection mode toggle (admin-protected) — hidden when not configured
         self._bypass_btn = QPushButton("✓ INSPECTION")
         self._bypass_btn.setFixedWidth(130)
         self._bypass_btn.setToolTip("Toggle between Inspection and Bypass mode (admin required)")
         self._bypass_btn.clicked.connect(self._toggle_bypass)
+        self._bypass_btn.setVisible(bool(bypass_write_tag))
         self._update_bypass_btn()
 
         photos_btn = QPushButton("PHOTOS")
@@ -140,6 +141,7 @@ class MainWindow(QMainWindow):
         self._login_btn.setFixedWidth(90)
         self._login_btn.setToolTip("Admin login")
         self._login_btn.clicked.connect(self._on_login)
+        self._login_btn.setVisible(bool(pin_tag))
         self._update_login_btn()
 
         header.addWidget(title_label, 1)
@@ -322,6 +324,8 @@ class MainWindow(QMainWindow):
         return self._prompt_pin()
 
     def _on_login(self) -> None:
+        if not self._pin_tag:
+            return
         if self._admin_session:
             self._admin_session = False
             self._update_login_btn()

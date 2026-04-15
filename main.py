@@ -181,7 +181,7 @@ def main() -> None:
     # Also register any PLC tags referenced in the report rows
     for row in batch_report_cfg.get("rows", []):
         for t in ([row.get("tag")] + list(row.get("vars", {}).values())):
-            if t and t not in dint_names and t not in string_names:
+            if t and t not in bit_names and t not in dint_names and t not in string_names:
                 dint_names.append(t)
 
     # ------------------------------------------------------------------

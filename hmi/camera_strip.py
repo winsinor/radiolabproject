@@ -11,7 +11,7 @@ blocks the GUI event loop (which previously caused partial "half-gray" renders).
 
 import os
 import time
-from typing import Callable, Dict, List, Optional
+from typing import Callable, Dict, Optional
 
 from PyQt5.QtCore import Qt, QThread, pyqtSignal, pyqtSlot
 from PyQt5.QtGui import QImage, QPixmap
