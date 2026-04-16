@@ -69,6 +69,24 @@ class _ImageLoader(QThread):
         self.loaded.emit(self._path, QImage(self._path))
 
 
+class _FolderScanner(QThread):
+    """Finds the most recent image in a camera folder on a background thread.
+
+    Runs PhotoManager.latest_in() (an os.walk) off the GUI thread so the
+    event loop is never blocked while scanning the photo directory.
+    """
+
+    result = pyqtSignal(object)  # emits PhotoInfo | None
+
+    def __init__(self, photo_manager: PhotoManager, folder: str, parent=None):
+        super().__init__(parent)
+        self._photo_manager = photo_manager
+        self._folder = folder
+
+    def run(self) -> None:
+        self.result.emit(self._photo_manager.latest_in(self._folder))
+
+
 class _ClickableLabel(QLabel):
     """QLabel that emits *clicked* on left-button press."""
 
@@ -99,12 +117,14 @@ class CameraThumbPanel(QWidget):
         self._current_photo: Optional[PhotoInfo] = None
         self._raw_pixmap: Optional[QPixmap] = None
         self._loader: Optional[_ImageLoader] = None
-        # Queue-of-one: while a loader is running, new requests are buffered here
-        # rather than cancelling the in-flight load.  This prevents the thumbnail
-        # from being permanently stuck in a cancel-restart loop when the trigger
-        # fires faster than the load completes.
+        # Queue-of-one for the image loader: new requests are buffered rather
+        # than cancelling the in-flight load.
         self._loader_busy: bool = False
         self._queued_info: Optional[PhotoInfo] = None
+        # Queue-of-one for the folder scanner: a second refresh request while
+        # a scan is running just sets this flag; the scan restarts on completion.
+        self._scanner: Optional[_FolderScanner] = None
+        self._scan_pending: bool = False
 
         self.setAutoFillBackground(True)
         self.setStyleSheet(
@@ -177,15 +197,34 @@ class CameraThumbPanel(QWidget):
             )
 
     def load_latest(self) -> None:
-        """Scan the camera folder and display the most recent image."""
-        info = self._photo_manager.latest_in(self._folder)
-        if info:
+        """Start a background scan to find and display the most recent image.
+
+        Returns immediately — the folder walk runs in _FolderScanner so the
+        GUI thread is never blocked.  If a scan is already running the request
+        is queued and re-started as soon as the current scan finishes.
+        """
+        if self._scanner is not None and self._scanner.isRunning():
+            self._scan_pending = True
+            return
+        self._scan_pending = False
+        self._scanner = _FolderScanner(self._photo_manager, self._folder, self)
+        self._scanner.result.connect(self._on_scan_done)
+        self._scanner.finished.connect(self._scanner.deleteLater)
+        self._scanner.start()
+
+    @pyqtSlot(object)
+    def _on_scan_done(self, info) -> None:
+        """Receive the latest-photo result from _FolderScanner (GUI thread)."""
+        if info is not None:
             self._show(info)
         else:
             self._current_photo = None
             self._raw_pixmap = None
             self._img_label.setPixmap(QPixmap())
             self._img_label.setText("No image")
+        if self._scan_pending:
+            self._scan_pending = False
+            self.load_latest()
 
     def show_photo(self, info: PhotoInfo) -> None:
         """Display a specific photo immediately."""
