@@ -99,6 +99,12 @@ class CameraThumbPanel(QWidget):
         self._current_photo: Optional[PhotoInfo] = None
         self._raw_pixmap: Optional[QPixmap] = None
         self._loader: Optional[_ImageLoader] = None
+        # Queue-of-one: while a loader is running, new requests are buffered here
+        # rather than cancelling the in-flight load.  This prevents the thumbnail
+        # from being permanently stuck in a cancel-restart loop when the trigger
+        # fires faster than the load completes.
+        self._loader_busy: bool = False
+        self._queued_info: Optional[PhotoInfo] = None
 
         self.setAutoFillBackground(True)
         self.setStyleSheet(
@@ -190,13 +196,18 @@ class CameraThumbPanel(QWidget):
     # ------------------------------------------------------------------
 
     def _show(self, info: PhotoInfo) -> None:
-        """Start a background load for *info*; update display when done."""
-        self._current_photo = info
-        # Keep the current pixmap visible until the new one is ready —
-        # the loader result replaces it in _on_image_loaded.
+        """Start a background load for *info*; update display when done.
 
-        # Abandon any in-flight loader — its result will be discarded by
-        # the path check in _on_image_loaded.
+        If a load is already in progress, the request is queued and started
+        automatically when the current load finishes — the previous queued
+        request (if any) is replaced, so only the most recent photo is shown.
+        """
+        if self._loader_busy:
+            self._queued_info = info  # overwrite any earlier pending request
+            return
+        self._queued_info = None
+        self._current_photo = info
+        self._loader_busy = True
         self._loader = _ImageLoader(info.path, self)
         self._loader.loaded.connect(self._on_image_loaded)
         self._loader.finished.connect(self._loader.deleteLater)
@@ -204,24 +215,36 @@ class CameraThumbPanel(QWidget):
 
     @pyqtSlot(str, QImage)
     def _on_image_loaded(self, path: str, img: QImage) -> None:
-        # Discard if a newer load has started since we queued this one
+        self._loader_busy = False
+
         if self._current_photo is None or self._current_photo.path != path:
+            # Stale result (shouldn't happen with queue-of-one, but guard anyway)
+            self._start_queued()
             return
+
         if img.isNull():
             self._raw_pixmap = None
             self._img_label.setText(f"Cannot load\n{os.path.basename(path)}")
-            return
-        # Cap the working pixmap at 2× the strip width so _rescale() never
-        # has to scale a 6 MP image on every resize event.
-        _MAX_WORKING_PX = 700
-        if img.width() > _MAX_WORKING_PX or img.height() > _MAX_WORKING_PX:
-            img = img.scaled(
-                _MAX_WORKING_PX, _MAX_WORKING_PX,
-                Qt.KeepAspectRatio, Qt.SmoothTransformation,
-            )
-        self._raw_pixmap = QPixmap.fromImage(img)
-        self._img_label.setText("")
-        self._rescale()
+        else:
+            # Cap the working pixmap at 2× the strip width so _rescale() never
+            # has to scale a 6 MP image on every resize event.
+            _MAX_WORKING_PX = 700
+            if img.width() > _MAX_WORKING_PX or img.height() > _MAX_WORKING_PX:
+                img = img.scaled(
+                    _MAX_WORKING_PX, _MAX_WORKING_PX,
+                    Qt.KeepAspectRatio, Qt.SmoothTransformation,
+                )
+            self._raw_pixmap = QPixmap.fromImage(img)
+            self._img_label.setText("")
+            self._rescale()
+
+        self._start_queued()
+
+    def _start_queued(self) -> None:
+        """If a photo was queued while the last load was running, start it now."""
+        if self._queued_info is not None:
+            next_info, self._queued_info = self._queued_info, None
+            self._show(next_info)
 
     def _rescale(self) -> None:
         if self._raw_pixmap is None:
@@ -275,7 +298,13 @@ class CameraStrip(QWidget):
             self._panels[camera] = panel
 
     def refresh_all(self) -> None:
-        """Re-scan every camera folder and display the most recent image."""
+        """Re-scan every camera folder and display the most recent image.
+
+        Clears the PhotoManager's latest-file cache first so that photos
+        placed in subdirectories (whose parent mtime doesn't change on Windows)
+        are always detected.
+        """
+        self._photo_manager._latest_cache.clear()
         for panel in self._panels.values():
             panel.load_latest()
 
