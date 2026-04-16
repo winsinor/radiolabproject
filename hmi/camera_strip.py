@@ -124,6 +124,7 @@ class CameraThumbPanel(QWidget):
         # Queue-of-one for the folder scanner: a second refresh request while
         # a scan is running just sets this flag; the scan restarts on completion.
         self._scanner: Optional[_FolderScanner] = None
+        self._scan_busy: bool = False   # True while _FolderScanner thread is alive
         self._scan_pending: bool = False
 
         self.setAutoFillBackground(True)
@@ -203,9 +204,10 @@ class CameraThumbPanel(QWidget):
         GUI thread is never blocked.  If a scan is already running the request
         is queued and re-started as soon as the current scan finishes.
         """
-        if self._scanner is not None and self._scanner.isRunning():
+        if self._scan_busy:
             self._scan_pending = True
             return
+        self._scan_busy = True
         self._scan_pending = False
         self._scanner = _FolderScanner(self._photo_manager, self._folder, self)
         self._scanner.result.connect(self._on_scan_done)
@@ -215,6 +217,8 @@ class CameraThumbPanel(QWidget):
     @pyqtSlot(object)
     def _on_scan_done(self, info) -> None:
         """Receive the latest-photo result from _FolderScanner (GUI thread)."""
+        self._scan_busy = False
+        self._scanner = None
         if info is not None:
             self._show(info)
         else:
