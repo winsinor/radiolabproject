@@ -17,8 +17,10 @@ Button config fields (all in config["hmi"]["diagram"]["buttons"]):
   color_on    : str   — background hex when state_tag is True
   color_off   : str   — background hex when state_tag is False
   text_color  : str   — text color (default: #ffffff)
-  write_tag   : str   — PLC bit toggled on click
+  write_tag   : str   — PLC bit written on click/press
   state_tag   : str   — PLC bit controlling color (defaults to write_tag)
+  momentary   : bool  — if True, writes 1 on press and 0 on release;
+                        if False (default), toggles the bit on click
 
 Indicator config fields (config["hmi"]["diagram"]["indicators"]):
   tag  : str  — PLC bit tag name
@@ -392,9 +394,11 @@ class DiagramView(QWidget):
                 continue
             btn = QPushButton(btn_cfg.get("label", write_tag), parent=self)
             self._apply_button_style(btn, btn_cfg, state=False)
-            btn.clicked.connect(
-                lambda checked, t=write_tag: self._on_button_clicked(t)
-            )
+            if btn_cfg.get("momentary"):
+                btn.pressed.connect(lambda t=write_tag: self._on_button_pressed(t))
+                btn.released.connect(lambda t=write_tag: self._on_button_released(t))
+            else:
+                btn.clicked.connect(lambda checked, t=write_tag: self._on_button_clicked(t))
             self._buttons[write_tag] = (btn, btn_cfg)
         # Position at scale 1.0 for now; resizeEvent corrects when widget is sized
         self._reposition_buttons()
@@ -637,6 +641,14 @@ class DiagramView(QWidget):
         new_val = not current
         logger.info("DiagramView button: toggle %s %s → %s", write_tag, current, new_val)
         self._write(write_tag, new_val)
+
+    def _on_button_pressed(self, write_tag: str) -> None:
+        logger.info("DiagramView button: momentary press %s → 1", write_tag)
+        self._write(write_tag, True)
+
+    def _on_button_released(self, write_tag: str) -> None:
+        logger.info("DiagramView button: momentary release %s → 0", write_tag)
+        self._write(write_tag, False)
 
     def _open_numpad(self, cfg: dict) -> None:
         write_tag   = cfg.get("write_tag", "")

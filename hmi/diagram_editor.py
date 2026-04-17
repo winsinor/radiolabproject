@@ -1215,6 +1215,7 @@ class PropertiesPanel(QWidget):
             self._row_color("color_on",   "Color ON:",    cfg.get("color_on",   "#00e676"))
             self._row_color("color_off",  "Color OFF:",   cfg.get("color_off",  "#b71c1c"))
             self._row_color("text_color", "Text Color:",  cfg.get("text_color", "#ffffff"))
+            self._row_bool("momentary",   "Momentary:",   cfg.get("momentary",  False))
             self._row_bool("locked",      "Lock Position:", cfg.get("locked", False))
 
         elif t == ITEM_TEXT_LABEL:
