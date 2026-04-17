@@ -39,7 +39,7 @@ from PyQt5.QtGui import (
     QBrush, QColor, QDrag, QFont, QFontMetrics, QPainter, QPen, QPixmap,
 )
 from PyQt5.QtWidgets import (
-    QCheckBox, QColorDialog, QDialog, QFileDialog, QFormLayout, QFrame,
+    QApplication, QCheckBox, QColorDialog, QDialog, QFileDialog, QFormLayout, QFrame,
     QHBoxLayout, QLabel, QLineEdit, QMessageBox, QPushButton,
     QScrollArea, QSizePolicy, QSpinBox, QSplitter, QVBoxLayout, QWidget,
 )
@@ -192,8 +192,11 @@ class OverlayItem(QWidget):
             was_selected = self._selected
             self.selected_signal.emit(self)
             self.raise_()
-            # Allow dragging only if the item was already selected and not locked.
-            if was_selected and not self.cfg.get("locked"):
+            # Allow dragging only if:
+            #   • item was already selected before this click (not a first-click selection)
+            #   • item is still selected after the click (Ctrl-deselect must not drag)
+            #   • item is not locked
+            if was_selected and self._selected and not self.cfg.get("locked"):
                 self._drag_offset = event.pos()
                 self._drag_ready = True
             else:
@@ -209,8 +212,18 @@ class OverlayItem(QWidget):
         if parent:
             new_pos.setX(max(0, min(new_pos.x(), parent.width()  - self.width())))
             new_pos.setY(max(0, min(new_pos.y(), parent.height() - self.height())))
+        delta = new_pos - self.pos()
         self.move(new_pos)
         self._sync_pos_to_cfg()
+        # Move every other selected+unlocked overlay by the same pixel delta.
+        for other in getattr(parent, "_selection", set()):
+            if other is self or other.cfg.get("locked"):
+                continue
+            op = other.pos() + delta
+            op.setX(max(0, min(op.x(), parent.width()  - other.width())))
+            op.setY(max(0, min(op.y(), parent.height() - other.height())))
+            other.move(op)
+            other._sync_pos_to_cfg()
         self.moved_signal.emit(self)
 
     def mouseReleaseEvent(self, _event) -> None:
@@ -840,11 +853,13 @@ class EditorCanvas(QWidget):
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setAcceptDrops(True)
+        self.setFocusPolicy(Qt.StrongFocus)
         self._bg_pixmap: Optional[QPixmap] = None
         self._display_pixmap: Optional[QPixmap] = None   # scaled for display
         self._scale: float = 1.0
         self._overlays: List[OverlayItem] = []
-        self._selected: Optional[OverlayItem] = None
+        self._selected: Optional[OverlayItem] = None   # focus item (single, for properties)
+        self._selection: set = set()                   # all currently selected overlays
         self.setMinimumSize(400, 300)
 
     # ── image ──────────────────────────────────────────────────────────────
@@ -929,8 +944,12 @@ class EditorCanvas(QWidget):
     def remove_overlay(self, overlay: OverlayItem) -> None:
         if overlay in self._overlays:
             self._overlays.remove(overlay)
+        self._selection.discard(overlay)
         if self._selected is overlay:
-            self._selected = None
+            self._selected = next(iter(self._selection), None)
+        if len(self._selection) == 1:
+            self.item_selected.emit(self._selected)
+        else:
             self.item_selected.emit(None)
         overlay.hide()
         overlay.deleteLater()
@@ -941,23 +960,53 @@ class EditorCanvas(QWidget):
             ov.hide()
             ov.deleteLater()
         self._overlays.clear()
+        self._selection.clear()
         self._selected = None
         self.item_selected.emit(None)
 
     def get_overlays(self) -> List[OverlayItem]:
         return list(self._overlays)
 
-    def _select(self, overlay: OverlayItem) -> None:
-        if self._selected and self._selected is not overlay:
-            self._selected.set_selected(False)
-        self._selected = overlay
-        overlay.set_selected(True)
-        self.item_selected.emit(overlay)
+    def _select(self, overlay: OverlayItem, force_single: bool = False) -> None:
+        """Select an overlay, supporting Ctrl+click multi-select.
+
+        *force_single* bypasses the Ctrl check (used when creating new items).
+        """
+        ctrl = (not force_single) and bool(
+            QApplication.keyboardModifiers() & Qt.ControlModifier
+        )
+        if ctrl:
+            if overlay in self._selection:
+                # Ctrl-click on selected item → deselect it
+                self._selection.discard(overlay)
+                overlay.set_selected(False)
+                self._selected = next(iter(self._selection), None)
+            else:
+                # Ctrl-click on unselected item → add to selection
+                self._selection.add(overlay)
+                overlay.set_selected(True)
+                self._selected = overlay
+        else:
+            # Regular click → replace selection with just this item
+            for ov in self._selection:
+                if ov is not overlay:
+                    ov.set_selected(False)
+            self._selection = {overlay}
+            self._selected = overlay
+            overlay.set_selected(True)
+
+        # Emit single overlay for properties panel only when exactly one is selected
+        if len(self._selection) == 1:
+            self.item_selected.emit(self._selected)
+        else:
+            self.item_selected.emit(None)
+        self.setFocus()
 
     def deselect_all(self) -> None:
-        if self._selected:
-            self._selected.set_selected(False)
-            self._selected = None
+        for ov in self._selection:
+            ov.set_selected(False)
+        self._selection.clear()
+        self._selected = None
         self.item_selected.emit(None)
 
     # ── drag-and-drop from palette ─────────────────────────────────────────
@@ -1021,12 +1070,35 @@ class EditorCanvas(QWidget):
         else:
             return
         self.add_overlay(overlay)
-        self._select(overlay)
+        self._select(overlay, force_single=True)
 
-    # ── click on empty canvas → deselect ──────────────────────────────────
+    # ── click on empty canvas → deselect; keyboard → arrow-key nudge ──────
 
     def mousePressEvent(self, event) -> None:
         self.deselect_all()
+        self.setFocus()
+
+    def keyPressEvent(self, event) -> None:
+        key = event.key()
+        if key not in (Qt.Key_Left, Qt.Key_Right, Qt.Key_Up, Qt.Key_Down):
+            super().keyPressEvent(event)
+            return
+        step = 10 if event.modifiers() & Qt.ShiftModifier else 1
+        dx = (-step if key == Qt.Key_Left  else
+               step if key == Qt.Key_Right else 0)
+        dy = (-step if key == Qt.Key_Up    else
+               step if key == Qt.Key_Down  else 0)
+        moved = False
+        for ov in self._selection:
+            if ov.cfg.get("locked"):
+                continue
+            ov.cfg["x"] = ov.cfg.get("x", 0) + dx
+            ov.cfg["y"] = ov.cfg.get("y", 0) + dy
+            ov._refresh_geometry()
+            ov.update()
+            moved = True
+        if moved:
+            self.items_changed.emit()
 
     # ── paint ─────────────────────────────────────────────────────────────
 
