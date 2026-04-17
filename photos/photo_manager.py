@@ -115,43 +115,79 @@ class PhotoManager:
         return photos[: self.max_photos]
 
     def latest_in(self, directory: str) -> Optional[PhotoInfo]:
-        """Return the most recently modified image anywhere under *directory*, or None.
+        """Return the most recently modified image in the newest leaf subdirectory.
 
-        Results are cached by the directory's own mtime so repeated calls on an
-        unchanged folder return immediately (O(1)) instead of re-walking the tree.
+        Scans only the 2 newest leaf dirs (flat scandir, no os.walk) so performance
+        is O(leaf_size) regardless of how many historical day/batch folders exist.
+        Cache is keyed on the newest leaf's mtime so it invalidates when new images land.
         """
         if not os.path.isdir(directory):
             return None
 
+        leaf_dirs = self._find_newest_leaf_dirs(directory, count=2)
         try:
-            dir_mtime = os.path.getmtime(directory)
+            leaf_mtime = os.path.getmtime(leaf_dirs[0])
         except OSError:
-            dir_mtime = -1.0
+            leaf_mtime = -1.0
 
         cached = self._latest_cache.get(directory)
-        if cached is not None and cached[0] == dir_mtime:
+        if cached is not None and cached[0] == leaf_mtime:
             return cached[1]
 
         best_path: Optional[str] = None
         best_mtime: float = -1.0
 
-        for dirpath, _dirs, filenames in os.walk(directory):
-            for name in filenames:
-                ext = os.path.splitext(name)[1].lower()
-                if ext not in IMAGE_EXTENSIONS:
-                    continue
-                path = os.path.join(dirpath, name)
-                try:
-                    mtime = os.path.getmtime(path)
-                except OSError:
-                    continue
-                if mtime > best_mtime:
-                    best_mtime = mtime
-                    best_path = path
+        for leaf in leaf_dirs:
+            try:
+                for entry in os.scandir(leaf):
+                    if not entry.is_file():
+                        continue
+                    if os.path.splitext(entry.name)[1].lower() not in IMAGE_EXTENSIONS:
+                        continue
+                    try:
+                        mtime = entry.stat().st_mtime
+                    except OSError:
+                        continue
+                    if mtime > best_mtime:
+                        best_mtime, best_path = mtime, entry.path
+            except OSError:
+                continue
 
         result = self._parse(best_path) if best_path else None
-        self._latest_cache[directory] = (dir_mtime, result)
+        self._latest_cache[directory] = (leaf_mtime, result)
         return result
+
+    def next_after(self, directory: str, after_mtime: float) -> Optional[PhotoInfo]:
+        """Return the oldest image with mtime > *after_mtime* in the newest leaf dirs.
+
+        Used for sequential thumbnail playback: each call advances one frame.
+        Returns None if no newer image exists yet (caller retries on next trigger).
+        Only scans the 2 newest leaf dirs — O(leaf_size), not O(total_files).
+        """
+        if not os.path.isdir(directory):
+            return None
+
+        leaf_dirs = self._find_newest_leaf_dirs(directory, count=2)
+        best_path: Optional[str] = None
+        best_mtime: float = float('inf')
+
+        for leaf in leaf_dirs:
+            try:
+                for entry in os.scandir(leaf):
+                    if not entry.is_file():
+                        continue
+                    if os.path.splitext(entry.name)[1].lower() not in IMAGE_EXTENSIONS:
+                        continue
+                    try:
+                        mtime = entry.stat().st_mtime
+                    except OSError:
+                        continue
+                    if after_mtime < mtime < best_mtime:
+                        best_mtime, best_path = mtime, entry.path
+            except OSError:
+                continue
+
+        return self._parse(best_path) if best_path else None
 
     def parse_filename(self, path: str) -> PhotoInfo:
         """Parse a single file path into a PhotoInfo."""
@@ -160,6 +196,39 @@ class PhotoManager:
     # ------------------------------------------------------------------
     # Internal
     # ------------------------------------------------------------------
+
+    def _find_newest_leaf_dirs(self, directory: str, count: int = 2) -> List[str]:
+        """Return up to *count* newest leaf dirs by descending 2 levels (day → batch).
+
+        Always picks the alphanumeric-last child at each level, matching the camera
+        layout: IV3/IV00010/0180/.  Returns [directory] if no subdirs exist.
+        Collecting *count* dirs across day-folder boundaries handles the transition
+        when a new batch subfolder is created mid-run.
+        """
+        results: List[str] = []
+        try:
+            day_dirs = sorted(
+                (e.path for e in os.scandir(directory) if e.is_dir()), reverse=True
+            )
+        except OSError:
+            return [directory]
+        for day_dir in day_dirs:
+            if len(results) >= count:
+                break
+            try:
+                batch_dirs = sorted(
+                    (e.path for e in os.scandir(day_dir) if e.is_dir()), reverse=True
+                )
+            except OSError:
+                results.append(day_dir)
+                continue
+            for bd in batch_dirs:
+                if len(results) >= count:
+                    break
+                results.append(bd)
+            if not batch_dirs:
+                results.append(day_dir)
+        return results or [directory]
 
     def _parse(self, path: str) -> PhotoInfo:
         filename = os.path.basename(path)

@@ -23,7 +23,7 @@ from photos.photo_manager import PhotoInfo, PhotoManager
 CAMERAS = ["IV3", "VS1", "VS2"]
 
 
-def _wait_for_file_stable(path: str, interval: float = 0.5, max_wait: float = 5.0) -> None:
+def _wait_for_file_stable(path: str, interval: float = 0.2, max_wait: float = 5.0) -> None:
     """
     Block (in a background thread) until the file size stops changing.
 
@@ -70,21 +70,34 @@ class _ImageLoader(QThread):
 
 
 class _FolderScanner(QThread):
-    """Finds the most recent image in a camera folder on a background thread.
+    """Finds the next image to display for a camera folder on a background thread.
 
-    Runs PhotoManager.latest_in() (an os.walk) off the GUI thread so the
-    event loop is never blocked while scanning the photo directory.
+    When *after_mtime* is given, calls PhotoManager.next_after() to find the
+    oldest image newer than that timestamp (sequential feed).  Otherwise calls
+    latest_in() for the initial load.  Both methods scan only the newest leaf
+    subdirectory — O(leaf_size), never O(total_files).
     """
 
     result = pyqtSignal(object)  # emits PhotoInfo | None
 
-    def __init__(self, photo_manager: PhotoManager, folder: str, parent=None):
+    def __init__(
+        self,
+        photo_manager: PhotoManager,
+        folder: str,
+        after_mtime: Optional[float] = None,
+        parent=None,
+    ):
         super().__init__(parent)
         self._photo_manager = photo_manager
         self._folder = folder
+        self._after_mtime = after_mtime
 
     def run(self) -> None:
-        self.result.emit(self._photo_manager.latest_in(self._folder))
+        if self._after_mtime is not None:
+            info = self._photo_manager.next_after(self._folder, self._after_mtime)
+        else:
+            info = self._photo_manager.latest_in(self._folder)
+        self.result.emit(info)
 
 
 class _ClickableLabel(QLabel):
@@ -126,6 +139,10 @@ class CameraThumbPanel(QWidget):
         self._scanner: Optional[_FolderScanner] = None
         self._scan_busy: bool = False   # True while _FolderScanner thread is alive
         self._scan_pending: bool = False
+        # Sequential tracking: advance one frame at a time instead of always
+        # jumping to the current latest (which would skip images mid-load).
+        self._last_shown_mtime: Optional[float] = None   # mtime of last displayed image
+        self._last_queued_mtime: Optional[float] = None  # mtime of last queued image
 
         self.setAutoFillBackground(True)
         self.setStyleSheet(
@@ -198,34 +215,42 @@ class CameraThumbPanel(QWidget):
             )
 
     def load_latest(self) -> None:
-        """Start a background scan to find and display the most recent image.
+        """Start a background scan to find and display the next image in sequence.
 
-        Returns immediately — the folder walk runs in _FolderScanner so the
-        GUI thread is never blocked.  If a scan is already running the request
-        is queued and re-started as soon as the current scan finishes.
+        Returns immediately — the scan runs in _FolderScanner so the GUI thread
+        is never blocked.  If a scan is already running the request is queued and
+        re-started as soon as the current scan finishes.
         """
         if self._scan_busy:
             self._scan_pending = True
             return
         self._scan_busy = True
         self._scan_pending = False
-        self._scanner = _FolderScanner(self._photo_manager, self._folder, self)
+        vals = [v for v in (self._last_shown_mtime, self._last_queued_mtime) if v is not None]
+        after = max(vals) if vals else None
+        self._scanner = _FolderScanner(self._photo_manager, self._folder, after, self)
         self._scanner.result.connect(self._on_scan_done)
         self._scanner.finished.connect(self._scanner.deleteLater)
         self._scanner.start()
 
     @pyqtSlot(object)
     def _on_scan_done(self, info) -> None:
-        """Receive the latest-photo result from _FolderScanner (GUI thread)."""
+        """Receive the next-photo result from _FolderScanner (GUI thread)."""
         self._scan_busy = False
         self._scanner = None
         if info is not None:
+            try:
+                self._last_queued_mtime = os.path.getmtime(info.path)
+            except OSError:
+                pass
             self._show(info)
-        else:
+        elif self._last_shown_mtime is None:
+            # Initial scan found no images at all
             self._current_photo = None
             self._raw_pixmap = None
             self._img_label.setPixmap(QPixmap())
             self._img_label.setText("No image")
+        # else: no new image since last shown — keep existing thumbnail
         if self._scan_pending:
             self._scan_pending = False
             self.load_latest()
@@ -280,6 +305,10 @@ class CameraThumbPanel(QWidget):
             self._raw_pixmap = QPixmap.fromImage(img)
             self._img_label.setText("")
             self._rescale()
+            try:
+                self._last_shown_mtime = os.path.getmtime(path)
+            except OSError:
+                pass
 
         self._start_queued()
 
