@@ -79,5 +79,6 @@ class BatchReportFormatter:
             w.writerow(["Field", "Value"])
             w.writerows(rows)
 
-        logger.info("Batch report written: %s", path)
+        os.chmod(path, 0o444)
+        logger.info("Batch report written (read-only): %s", path)
         return path
