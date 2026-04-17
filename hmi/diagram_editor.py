@@ -39,7 +39,7 @@ from PyQt5.QtGui import (
     QBrush, QColor, QDrag, QFont, QFontMetrics, QPainter, QPen, QPixmap,
 )
 from PyQt5.QtWidgets import (
-    QColorDialog, QDialog, QFileDialog, QFormLayout, QFrame,
+    QCheckBox, QColorDialog, QDialog, QFileDialog, QFormLayout, QFrame,
     QHBoxLayout, QLabel, QLineEdit, QMessageBox, QPushButton,
     QScrollArea, QSizePolicy, QSpinBox, QSplitter, QVBoxLayout, QWidget,
 )
@@ -163,7 +163,8 @@ class OverlayItem(QWidget):
         self.cfg = cfg
         self._selected = False
         self._drag_offset = QPoint()
-        self.setCursor(Qt.SizeAllCursor)
+        self._drag_ready = False   # True only after item was already selected on press
+        self.setCursor(Qt.ArrowCursor)
 
     def _get_scale(self) -> float:
         """Return the canvas display scale (original-image px → canvas px)."""
@@ -171,18 +172,37 @@ class OverlayItem(QWidget):
 
     def set_selected(self, val: bool) -> None:
         self._selected = val
+        self._update_cursor()
         self.update()
+
+    def _update_cursor(self) -> None:
+        """Reflect selection + lock state in the mouse cursor."""
+        if self.cfg.get("locked"):
+            self.setCursor(Qt.ForbiddenCursor)
+        elif self._selected:
+            self.setCursor(Qt.SizeAllCursor)
+        else:
+            self.setCursor(Qt.ArrowCursor)
 
     # ── mouse ──────────────────────────────────────────────────────────────
 
     def mousePressEvent(self, event) -> None:
         if event.button() == Qt.LeftButton:
-            self._drag_offset = event.pos()
+            # Capture state BEFORE emitting so a first click only selects.
+            was_selected = self._selected
             self.selected_signal.emit(self)
             self.raise_()
+            # Allow dragging only if the item was already selected and not locked.
+            if was_selected and not self.cfg.get("locked"):
+                self._drag_offset = event.pos()
+                self._drag_ready = True
+            else:
+                self._drag_ready = False
 
     def mouseMoveEvent(self, event) -> None:
         if not (event.buttons() & Qt.LeftButton):
+            return
+        if not self._drag_ready:
             return
         new_pos = self.mapToParent(event.pos() - self._drag_offset)
         parent = self.parentWidget()
@@ -211,12 +231,14 @@ class OverlayItem(QWidget):
     def _paint_selection_border(self, painter: QPainter) -> None:
         if not self._selected:
             return
-        painter.setPen(QPen(QColor("#00bcd4"), 2, Qt.DashLine))
+        # Locked items get an orange border to distinguish them from movable items.
+        accent = "#ff9800" if self.cfg.get("locked") else "#00bcd4"
+        painter.setPen(QPen(QColor(accent), 2, Qt.DashLine))
         painter.setBrush(Qt.NoBrush)
         painter.drawRect(1, 1, self.width() - 2, self.height() - 2)
         h = self._HANDLE
         painter.setPen(Qt.NoPen)
-        painter.setBrush(QBrush(QColor("#00bcd4")))
+        painter.setBrush(QBrush(QColor(accent)))
         for cx, cy in [
             (0, 0), (self.width() - h, 0),
             (0, self.height() - h), (self.width() - h, self.height() - h),
@@ -1106,6 +1128,7 @@ class PropertiesPanel(QWidget):
             self._row_int("x",        "X:",           cfg.get("x",    0))
             self._row_int("y",        "Y:",           cfg.get("y",    0))
             self._row_int("size",     "Size (px):",   cfg.get("size", 20))
+            self._row_bool("locked",  "Lock Position:", cfg.get("locked", False))
             self.convert_btn.show()
 
         elif t == ITEM_BUTTON:
@@ -1120,6 +1143,7 @@ class PropertiesPanel(QWidget):
             self._row_color("color_on",   "Color ON:",    cfg.get("color_on",   "#00e676"))
             self._row_color("color_off",  "Color OFF:",   cfg.get("color_off",  "#b71c1c"))
             self._row_color("text_color", "Text Color:",  cfg.get("text_color", "#ffffff"))
+            self._row_bool("locked",      "Lock Position:", cfg.get("locked", False))
 
         elif t == ITEM_TEXT_LABEL:
             self._row_str("text",      "Text:",        cfg.get("text",  "Label"))
@@ -1127,6 +1151,7 @@ class PropertiesPanel(QWidget):
             self._row_int("y",         "Y:",           cfg.get("y",    0))
             self._row_int("font_size", "Font Size:",   cfg.get("font_size", 12))
             self._row_color("color",   "Color:",       cfg.get("color", "#ffffff"))
+            self._row_bool("locked",   "Lock Position:", cfg.get("locked", False))
 
         elif t == ITEM_NUMERIC:
             self._row_str("tag",       "Tag:",         cfg.get("tag",   ""))
@@ -1138,6 +1163,7 @@ class PropertiesPanel(QWidget):
             self._row_int("font_size", "Font Size:",   cfg.get("font_size", 18))
             self._row_color("color",   "Color:",       cfg.get("color",    "#00bcd4"))
             self._row_color("bg_color","Background:",  cfg.get("bg_color", "#0a0a1a"))
+            self._row_bool("locked",   "Lock Position:", cfg.get("locked", False))
 
         elif t == ITEM_MULTISTATE:
             self._row_str("tag",           "Tag (DINT):",   cfg.get("tag",  ""))
@@ -1146,6 +1172,7 @@ class PropertiesPanel(QWidget):
             self._row_int("size",          "Size (px):",    cfg.get("size", 30))
             self._row_color("default_color","Default Color:",cfg.get("default_color","#444444"))
             self._row_states(cfg)
+            self._row_bool("locked",       "Lock Position:", cfg.get("locked", False))
             self.convert_btn.hide()
 
         elif t == ITEM_NUMERIC_INPUT:
@@ -1159,6 +1186,7 @@ class PropertiesPanel(QWidget):
             self._row_int("font_size",  "Font Size:",    cfg.get("font_size", 18))
             self._row_color("color",    "Color:",        cfg.get("color",    "#00bcd4"))
             self._row_color("bg_color", "Background:",   cfg.get("bg_color", "#0a0a1a"))
+            self._row_bool("locked",    "Lock Position:", cfg.get("locked", False))
             self.convert_btn.hide()
 
         elif t == ITEM_STRING_DISPLAY:
@@ -1171,6 +1199,7 @@ class PropertiesPanel(QWidget):
             self._row_int("font_size",  "Font Size:",    cfg.get("font_size", 14))
             self._row_color("color",    "Color:",        cfg.get("color",    "#00e5ff"))
             self._row_color("bg_color", "Background:",   cfg.get("bg_color", "#0a0a1a"))
+            self._row_bool("locked",    "Lock Position:", cfg.get("locked", False))
             self.convert_btn.hide()
 
         elif t == ITEM_STRING_INPUT:
@@ -1184,6 +1213,7 @@ class PropertiesPanel(QWidget):
             self._row_int("font_size",  "Font Size:",    cfg.get("font_size", 14))
             self._row_color("color",    "Color:",        cfg.get("color",    "#00e5ff"))
             self._row_color("bg_color", "Background:",   cfg.get("bg_color", "#0a0a1a"))
+            self._row_bool("locked",    "Lock Position:", cfg.get("locked", False))
             self.convert_btn.hide()
 
         else:
@@ -1204,6 +1234,8 @@ class PropertiesPanel(QWidget):
                     widget.setValue(int(val))
                 elif isinstance(widget, QLineEdit):
                     widget.setText(str(val))
+                elif isinstance(widget, QCheckBox):
+                    widget.setChecked(bool(val))
         finally:
             self._blocking = False
 
@@ -1220,6 +1252,13 @@ class PropertiesPanel(QWidget):
         for _ in range(count):
             self._form.removeRow(0)
         self._widgets.clear()
+
+    def _row_bool(self, key: str, label: str, value: bool) -> None:
+        w = QCheckBox()
+        w.setChecked(bool(value))
+        w.toggled.connect(lambda v, k=key: self._on_bool(k, v))
+        self._form.addRow(label, w)
+        self._widgets[key] = w
 
     def _row_str(self, key: str, label: str, value: str) -> None:
         w = QLineEdit(str(value))
@@ -1361,6 +1400,13 @@ class PropertiesPanel(QWidget):
         self._form.addRow(outer)
 
     # ── change handlers ────────────────────────────────────────────────────
+
+    def _on_bool(self, key: str, value: bool) -> None:
+        if self._overlay and not self._blocking:
+            self._overlay.cfg[key] = value
+            self._overlay._update_cursor()
+            self._overlay.update()
+            self.properties_changed.emit()
 
     def _on_str(self, key: str, value: str) -> None:
         if self._overlay and not self._blocking:
