@@ -30,9 +30,10 @@ Indicator config fields (config["hmi"]["diagram"]["indicators"]):
 
 import logging
 import os
+import time
 from typing import Any, Callable, Dict, List, Optional
 
-from PyQt5.QtCore import Qt, QRect
+from PyQt5.QtCore import Qt, QRect, QTimer
 from PyQt5.QtGui import QBrush, QColor, QFont, QPainter, QPen, QPixmap
 from PyQt5.QtWidgets import (
     QDialog, QGridLayout, QHBoxLayout, QLabel, QLineEdit,
@@ -342,6 +343,10 @@ class DiagramView(QWidget):
         # write_tag or tag → (QPushButton, config_dict) for input widgets
         self._input_buttons: Dict[str, tuple] = {}
 
+        # Momentary button minimum-pulse tracking
+        self._momentary_press_times: Dict[str, float] = {}  # write_tag → press monotonic time
+        self._momentary_timers: Dict[str, QTimer] = {}      # write_tag → pending release timer
+
         # Load background image — do NOT call setFixedSize; the layout sizes us.
         self._bg_pixmap: Optional[QPixmap] = None
         image_path = diagram_cfg.get("image", "")
@@ -642,12 +647,40 @@ class DiagramView(QWidget):
         logger.info("DiagramView button: toggle %s %s → %s", write_tag, current, new_val)
         self._write(write_tag, new_val)
 
+    _MOMENTARY_MIN_MS = 200  # minimum pulse width guaranteed to the PLC
+
     def _on_button_pressed(self, write_tag: str) -> None:
+        # Cancel any pending release timer so re-pressing before it fires
+        # doesn't accidentally write False mid-hold.
+        timer = self._momentary_timers.pop(write_tag, None)
+        if timer is not None:
+            timer.stop()
+        self._momentary_press_times[write_tag] = time.monotonic()
         logger.info("DiagramView button: momentary press %s → 1", write_tag)
         self._write(write_tag, True)
 
     def _on_button_released(self, write_tag: str) -> None:
-        logger.info("DiagramView button: momentary release %s → 0", write_tag)
+        press_t = self._momentary_press_times.pop(write_tag, None)
+        elapsed_ms = (time.monotonic() - press_t) * 1000 if press_t is not None else self._MOMENTARY_MIN_MS
+        remaining_ms = self._MOMENTARY_MIN_MS - elapsed_ms
+        if remaining_ms <= 0:
+            # Held long enough — release immediately.
+            logger.info("DiagramView button: momentary release %s → 0", write_tag)
+            self._write(write_tag, False)
+        else:
+            # Too short — delay the False write so the PLC sees at least 200 ms of True.
+            timer = QTimer(self)
+            timer.setSingleShot(True)
+            timer.timeout.connect(lambda t=write_tag: self._momentary_expire(t))
+            self._momentary_timers[write_tag] = timer
+            timer.start(round(remaining_ms))
+            logger.info("DiagramView button: momentary release %s, holding %.0f ms more",
+                        write_tag, remaining_ms)
+
+    def _momentary_expire(self, write_tag: str) -> None:
+        """Called by QTimer when the minimum hold time has elapsed after a quick tap."""
+        self._momentary_timers.pop(write_tag, None)
+        logger.info("DiagramView button: momentary expire %s → 0", write_tag)
         self._write(write_tag, False)
 
     def _open_numpad(self, cfg: dict) -> None:
