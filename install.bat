@@ -25,7 +25,7 @@ if errorlevel 1 (
     pause
     exit /b 1
 )
-echo [OK] Python found.
+for /f "tokens=*" %%v in ('python --version 2^>^&1') do echo [OK] %%v found.
 
 :: ---- Detect offline packages folder ----
 set PACKAGES_DIR=%~dp0packages
@@ -34,82 +34,43 @@ if exist "%PACKAGES_DIR%" (
     echo [OK] Offline packages folder found: %PACKAGES_DIR%
     set OFFLINE_FLAGS=--no-index --find-links="%PACKAGES_DIR%"
 ) else (
-    echo [INFO] No 'packages' folder found — will install from the internet.
+    echo [INFO] No 'packages' folder found -- will install from the internet.
 )
 
-:: ---- Create virtual environment (--without-pip avoids ensurepip hang) ----
-if not exist ".venv" (
-    echo.
-    echo Creating virtual environment...
-    python -m venv .venv --without-pip
-    if errorlevel 1 (
-        echo ERROR: Failed to create virtual environment.
-        pause
-        exit /b 1
-    )
-)
-echo [OK] Virtual environment ready.
-
-:: ---- Use venv python directly ----
-set VENV_PYTHON=%~dp0.venv\Scripts\python.exe
-
-:: ---- Bootstrap pip into the venv ----
+:: ---- Upgrade pip ----
 echo.
-echo Bootstrapping pip...
-"%VENV_PYTHON%" -m ensurepip --upgrade >nul 2>&1
+echo Upgrading pip...
+python -m pip install --upgrade pip %OFFLINE_FLAGS%
 if errorlevel 1 (
-    :: ensurepip failed (can happen on some installs) — try getting pip from packages folder
-    if exist "%PACKAGES_DIR%" (
-        for /f "delims=" %%f in ('dir /b "%PACKAGES_DIR%\pip-*.whl" 2^>nul') do (
-            "%VENV_PYTHON%" "%%PACKAGES_DIR%%\%%f/pip" install --no-index --find-links="%PACKAGES_DIR%" pip setuptools wheel >nul 2>&1
-        )
-    )
-)
-"%VENV_PYTHON%" -m pip --version >nul 2>&1
-if errorlevel 1 (
-    echo ERROR: Could not bootstrap pip into the virtual environment.
-    echo If installing offline, ensure the 'packages' folder contains pip wheel files.
+    echo ERROR: Failed to upgrade pip. Check your internet connection or packages folder.
     pause
     exit /b 1
 )
 echo [OK] pip ready.
 
-set VENV_PIP=%~dp0.venv\Scripts\pip.exe
-
-:: ---- Upgrade pip, setuptools, wheel ----
-echo.
-echo Upgrading pip, setuptools, wheel...
-"%VENV_PIP%" install --upgrade pip setuptools wheel %OFFLINE_FLAGS%
-if errorlevel 1 (
-    echo ERROR: Failed to upgrade pip/setuptools/wheel.
-    pause
-    exit /b 1
-)
-echo [OK] pip upgraded.
-
 :: ---- Install packages ----
 echo.
 echo Installing pylogix...
-"%VENV_PIP%" install pylogix==0.9.2 %OFFLINE_FLAGS%
+python -m pip install pylogix==0.9.2 %OFFLINE_FLAGS%
 if errorlevel 1 ( echo ERROR: Failed to install pylogix. & pause & exit /b 1 )
 echo [OK] pylogix installed.
 
 echo.
 echo Installing PyQt5...
-"%VENV_PIP%" install PyQt5==5.15.10 %OFFLINE_FLAGS%
+python -m pip install PyQt5==5.15.10 %OFFLINE_FLAGS%
 if errorlevel 1 ( echo ERROR: Failed to install PyQt5. & pause & exit /b 1 )
 echo [OK] PyQt5 installed.
 
 echo.
 echo Installing Pillow...
-"%VENV_PIP%" install Pillow==12.2.0 --only-binary=:all: %OFFLINE_FLAGS%
+python -m pip install Pillow==12.2.0 --only-binary=:all: %OFFLINE_FLAGS%
 if errorlevel 1 ( echo ERROR: Failed to install Pillow. & pause & exit /b 1 )
 echo [OK] Pillow installed.
 
 :: ---- Verify all packages importable ----
 echo.
 echo Verifying installation...
-"%VENV_PYTHON%" -c "import pylogix, PyQt5, PIL; print('[OK] All packages verified.')"
+python -c "import pylogix, PyQt5, PIL; print('[OK] All packages verified.')"
 if errorlevel 1 (
     echo ERROR: Package verification failed. Check errors above.
     pause
