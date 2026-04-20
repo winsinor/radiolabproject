@@ -1,4 +1,4 @@
 @echo off
 cd /d "%~dp0"
-.venv\Scripts\python.exe tools\config_editor.py
+python tools\config_editor.py
 pause
