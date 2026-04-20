@@ -133,11 +133,12 @@ class ExportDialog(QDialog):
         self._browse_path: str = ""   # set when user browses manually
 
         self.setWindowTitle("Export Files to USB")
-        self.setMinimumWidth(430)
+        self.setMinimumWidth(580)
         self.setModal(True)
         self.setWindowFlags(Qt.Dialog | Qt.WindowTitleHint | Qt.WindowCloseButtonHint)
 
         self._build_ui()
+        self.resize(680, 460)
         self._refresh_drives()
         self._update_preview()
 
@@ -162,11 +163,13 @@ class ExportDialog(QDialog):
         self._start_dt = QDateTimeEdit(start)
         self._start_dt.setDisplayFormat("yyyy-MM-dd  HH:mm:ss")
         self._start_dt.setCalendarPopup(True)
+        self._start_dt.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
         self._start_dt.dateTimeChanged.connect(self._update_preview)
 
         self._end_dt = QDateTimeEdit(now)
         self._end_dt.setDisplayFormat("yyyy-MM-dd  HH:mm:ss")
         self._end_dt.setCalendarPopup(True)
+        self._end_dt.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
         self._end_dt.dateTimeChanged.connect(self._update_preview)
 
         dt_row = QHBoxLayout()
