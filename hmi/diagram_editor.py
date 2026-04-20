@@ -831,6 +831,16 @@ class _PaletteIcon(QWidget):
             f2.setPointSize(7)
             p.setFont(f2)
             p.drawText(QRect(w - 14, h // 4 + 2, 12, 12), Qt.AlignRight | Qt.AlignTop, "✎")
+        elif self._type == ITEM_ALARM_BANNER:
+            p.setBrush(QBrush(QColor("#3a0000")))
+            p.setPen(QPen(QColor("#ef5350"), 2))
+            p.drawRoundedRect(3, h // 3, w - 6, h // 3, 3, 3)
+            p.setPen(QColor("#ffcdd2"))
+            f = QFont()
+            f.setPointSize(7)
+            f.setBold(True)
+            p.setFont(f)
+            p.drawText(QRect(3, h // 3, w - 6, h // 3), Qt.AlignCenter, "⚠ ALM")
 
 
 class PaletteItemWidget(QFrame):

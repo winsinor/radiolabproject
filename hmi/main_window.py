@@ -156,7 +156,6 @@ class MainWindow(QMainWindow):
         self._login_btn.setFixedWidth(60)
         self._login_btn.setToolTip("Admin login")
         self._login_btn.clicked.connect(self._on_login)
-        self._login_btn.setVisible(bool(pin_tag))
         self._update_login_btn()
 
         header.addWidget(title_label, 1)
@@ -252,14 +251,16 @@ class MainWindow(QMainWindow):
         root_layout.addLayout(content_layout, 1)
 
         if fullscreen:
-            # FramelessWindowHint fills the screen without a title bar.
-            # showMaximized() (not showFullScreen()) keeps the window in the
-            # normal composited desktop mode so dialogs overlay without causing
-            # any GPU context switch or "monitor disconnected" flash.
-            # WindowStaysOnTopHint is intentionally omitted — it causes
-            # additional z-order management overhead that can trigger repaints.
+            # FramelessWindowHint with explicit screen geometry covers the
+            # taskbar. showFullScreen() is avoided because it switches to an
+            # exclusive GPU rendering mode on Windows, causing a "monitor
+            # disconnected" flash whenever a child dialog receives focus.
+            # WindowStaysOnTopHint is omitted — extra z-order work triggers repaints.
             self.setWindowFlags(Qt.Window | Qt.FramelessWindowHint)
-            self.showMaximized()
+            from PyQt5.QtWidgets import QApplication
+            screen_geo = QApplication.desktop().screenGeometry(self)
+            self.setGeometry(screen_geo)
+            self.show()
         else:
             self.showMaximized()
 
@@ -423,8 +424,6 @@ class MainWindow(QMainWindow):
         return self._prompt_pin()
 
     def _on_login(self) -> None:
-        if not self._pin_tag:
-            return
         if self._admin_session:
             self._admin_session = False
             self._update_login_btn()
