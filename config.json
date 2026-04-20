@@ -38,6 +38,13 @@
     "bypass_write_tag": "",
     "bypass_state_tag": "",
     "admin_pin_tag": "",
+    "alarms": {
+      "enabled": true,
+      "count": 50,
+      "bit_tag": "Program:MainProgram.Alarm",
+      "description_tag": "Program:MainProgram.AlarmDescription",
+      "banner": {"x": 10, "y": 10, "width": 400, "height": 50}
+    },
     "batch_report": {
       "output_directory": "C:\\MachineReports",
       "trigger_tag": "",

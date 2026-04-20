@@ -174,6 +174,22 @@ def main() -> None:
             if t and t not in string_names:
                 string_names.append(t)
 
+    # Alarm bits and description strings
+    alarm_cfg = hmi_cfg.get("alarms", {})
+    if alarm_cfg.get("enabled"):
+        _base_bit = alarm_cfg.get("bit_tag", "Program:MainProgram.Alarm")
+        _base_str = alarm_cfg.get("description_tag", "Program:MainProgram.AlarmDescription")
+        _count = int(alarm_cfg.get("count", 50))
+        for _i in range(_count):
+            _t = f"{_base_bit}[{_i}]"
+            if _t not in bit_names:
+                bit_names.append(_t)
+            _t = f"{_base_str}[{_i}]"
+            if _t not in string_names:
+                string_names.append(_t)
+    else:
+        alarm_cfg = {}
+
     # Camera-strip refresh trigger tag (BOOL read, oneshot from PLC)
     camera_trigger_tag = hmi_cfg.get("camera_strip_trigger_tag", "")
     if camera_trigger_tag and camera_trigger_tag not in bit_names:
@@ -258,6 +274,7 @@ def main() -> None:
         plc_client=plc_client,
         batch_report_cfg=batch_report_cfg if batch_report_cfg else None,
         photo_export_limit=photo_cfg.get("photo_export_limit", 1000),
+        alarm_cfg=alarm_cfg if alarm_cfg else None,
     )
 
     # ------------------------------------------------------------------
