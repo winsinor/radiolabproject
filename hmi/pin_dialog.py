@@ -24,7 +24,7 @@ class PinDialog(QDialog):
         super().__init__(parent)
         self.setWindowTitle("Admin Login")
         self.setModal(True)
-        self.setFixedSize(300, 430)
+        self.setFixedSize(210, 310)
         self.setWindowFlags(Qt.Dialog | Qt.WindowTitleHint)
         self._pin = ""
         self._build_ui()
@@ -35,34 +35,34 @@ class PinDialog(QDialog):
 
     def _build_ui(self) -> None:
         layout = QVBoxLayout(self)
-        layout.setSpacing(10)
-        layout.setContentsMargins(20, 16, 20, 16)
+        layout.setSpacing(7)
+        layout.setContentsMargins(14, 11, 14, 11)
 
         header = QLabel("Enter Admin PIN")
         header.setAlignment(Qt.AlignCenter)
         header.setStyleSheet(
-            "font-size: 16px; font-weight: bold; color: #00bcd4; "
+            "font-size: 13px; font-weight: bold; color: #00bcd4; "
             "background: transparent;"
         )
         layout.addWidget(header)
 
         self._display = QLabel("─")
         self._display.setAlignment(Qt.AlignCenter)
-        self._display.setFixedHeight(52)
+        self._display.setFixedHeight(38)
         self._display.setStyleSheet(
-            "font-size: 28px; letter-spacing: 10px; "
+            "font-size: 20px; letter-spacing: 7px; "
             "background: #0d0d1a; border: 1px solid #333355; "
-            "border-radius: 4px; color: #ffffff; padding: 0 12px;"
+            "border-radius: 4px; color: #ffffff; padding: 0 8px;"
         )
         layout.addWidget(self._display)
 
         # Numpad
         grid = QGridLayout()
-        grid.setSpacing(8)
-        _BTN_H = 64
+        grid.setSpacing(6)
+        _BTN_H = 46
         _DIGIT_SS = (
-            "font-size: 22px; font-weight: bold; background: #16213e; "
-            "color: #e0e0e0; border: 1px solid #0f3460; border-radius: 6px;"
+            "font-size: 16px; font-weight: bold; background: #16213e; "
+            "color: #e0e0e0; border: 1px solid #0f3460; border-radius: 5px;"
         )
         for digit, row, col in [
             ("1", 0, 0), ("2", 0, 1), ("3", 0, 2),
@@ -79,8 +79,8 @@ class PinDialog(QDialog):
         bksp = QPushButton("⌫")
         bksp.setFixedHeight(_BTN_H)
         bksp.setStyleSheet(
-            "font-size: 20px; background: #37474f; color: #e0e0e0; "
-            "border: 1px solid #546e7a; border-radius: 6px;"
+            "font-size: 15px; background: #37474f; color: #e0e0e0; "
+            "border: 1px solid #546e7a; border-radius: 5px;"
         )
         bksp.clicked.connect(self._backspace)
         grid.addWidget(bksp, 3, 0)
@@ -88,8 +88,8 @@ class PinDialog(QDialog):
         ok_btn = QPushButton("✓")
         ok_btn.setFixedHeight(_BTN_H)
         ok_btn.setStyleSheet(
-            "font-size: 22px; font-weight: bold; background: #1b5e20; "
-            "color: #a5d6a7; border: 1px solid #388e3c; border-radius: 6px;"
+            "font-size: 16px; font-weight: bold; background: #1b5e20; "
+            "color: #a5d6a7; border: 1px solid #388e3c; border-radius: 5px;"
         )
         ok_btn.clicked.connect(self.accept)
         grid.addWidget(ok_btn, 3, 2)
@@ -97,7 +97,7 @@ class PinDialog(QDialog):
         layout.addLayout(grid)
 
         cancel_btn = QPushButton("Cancel")
-        cancel_btn.setFixedHeight(44)
+        cancel_btn.setFixedHeight(32)
         cancel_btn.clicked.connect(self.reject)
         layout.addWidget(cancel_btn)
 

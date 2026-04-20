@@ -100,8 +100,8 @@ class MainWindow(QMainWindow):
         central = QWidget()
         self.setCentralWidget(central)
         root_layout = QVBoxLayout(central)
-        root_layout.setContentsMargins(10, 8, 10, 4)
-        root_layout.setSpacing(8)
+        root_layout.setContentsMargins(7, 6, 7, 3)
+        root_layout.setSpacing(5)
 
         # ---- Header bar ----
         header = QHBoxLayout()
@@ -109,7 +109,7 @@ class MainWindow(QMainWindow):
         title_label = QLabel(title)
         title_label.setObjectName("section_header")
         title_label.setStyleSheet(
-            "font-size: 22px; font-weight: bold; color: #00bcd4;"
+            "font-size: 16px; font-weight: bold; color: #00bcd4;"
         )
 
         self._conn_label = QLabel("● Connecting…")
@@ -118,7 +118,7 @@ class MainWindow(QMainWindow):
 
         # Bypass / Inspection mode toggle (admin-protected) — hidden when not configured
         self._bypass_btn = QPushButton("✓ INSPECTION")
-        self._bypass_btn.setFixedWidth(130)
+        self._bypass_btn.setFixedWidth(88)
         self._bypass_btn.setToolTip("Toggle between Inspection and Bypass mode (admin required)")
         self._bypass_btn.clicked.connect(self._toggle_bypass)
         self._bypass_btn.setVisible(bool(bypass_write_tag))
@@ -138,7 +138,7 @@ class MainWindow(QMainWindow):
         edit_btn.clicked.connect(self._open_diagram_editor)
 
         self._login_btn = QPushButton("LOGIN")
-        self._login_btn.setFixedWidth(90)
+        self._login_btn.setFixedWidth(60)
         self._login_btn.setToolTip("Admin login")
         self._login_btn.clicked.connect(self._on_login)
         self._login_btn.setVisible(bool(pin_tag))
@@ -207,7 +207,7 @@ class MainWindow(QMainWindow):
             open_photo_cb=self._open_photo_at,
             parent=central,
         )
-        self._camera_strip.setFixedWidth(350)
+        self._camera_strip.setFixedWidth(235)
         content_layout.addWidget(self._camera_strip)
 
         root_layout.addLayout(content_layout, 1)

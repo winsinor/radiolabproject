@@ -156,7 +156,7 @@ class CameraThumbPanel(QWidget):
 
         # ---- Header: camera name (left) + vision status (right) ----
         header_w = QWidget()
-        header_w.setFixedHeight(22)
+        header_w.setFixedHeight(16)
         header_w.setStyleSheet("background: transparent;")
         header_layout = QHBoxLayout(header_w)
         header_layout.setContentsMargins(0, 0, 0, 0)
@@ -164,14 +164,14 @@ class CameraThumbPanel(QWidget):
 
         title = QLabel(camera_name)
         title.setStyleSheet(
-            "font-weight: bold; font-size: 13px; color: #00bcd4; "
+            "font-weight: bold; font-size: 11px; color: #00bcd4; "
             "background: transparent; border: none;"
         )
 
         self._status_label = QLabel("● --")
         self._status_label.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
         self._status_label.setStyleSheet(
-            "font-size: 11px; color: #666666; background: transparent; border: none;"
+            "font-size: 10px; color: #666666; background: transparent; border: none;"
         )
 
         header_layout.addWidget(title)
@@ -201,12 +201,12 @@ class CameraThumbPanel(QWidget):
         if is_running is True:
             self._status_label.setText("● RUN")
             self._status_label.setStyleSheet(
-                "font-size: 11px; color: #00e676; background: transparent; border: none;"
+                "font-size: 10px; color: #00e676; background: transparent; border: none;"
             )
         elif is_running is False:
             self._status_label.setText("● FAULT")
             self._status_label.setStyleSheet(
-                "font-size: 11px; color: #ef5350; background: transparent; border: none;"
+                "font-size: 10px; color: #ef5350; background: transparent; border: none;"
             )
         else:
             self._status_label.setText("● --")
@@ -296,7 +296,7 @@ class CameraThumbPanel(QWidget):
         else:
             # Cap the working pixmap at 2× the strip width so _rescale() never
             # has to scale a 6 MP image on every resize event.
-            _MAX_WORKING_PX = 700
+            _MAX_WORKING_PX = 470
             if img.width() > _MAX_WORKING_PX or img.height() > _MAX_WORKING_PX:
                 img = img.scaled(
                     _MAX_WORKING_PX, _MAX_WORKING_PX,

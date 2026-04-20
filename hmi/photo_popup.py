@@ -36,8 +36,8 @@ from photos.photo_manager import PhotoInfo, PhotoManager
 
 logger = logging.getLogger("hmi.photo_popup")
 
-THUMBNAIL_SIZE = QSize(80, 60)
-MAX_DISPLAY_PX = 900  # max edge length for full-size preview
+THUMBNAIL_SIZE = QSize(55, 42)
+MAX_DISPLAY_PX = 600  # max edge length for full-size preview
 
 
 # ──────────────────────────────────────────────────────────────────────
@@ -181,14 +181,14 @@ class PhotoPopup(QDialog):
         self._rescan_pending: bool = False         # second scan requested while one is running
 
         self.setWindowTitle("Camera Photos")
-        self.setMinimumSize(1100, 700)
+        self.setMinimumSize(720, 460)
         self.setModal(False)
 
         from PyQt5.QtWidgets import QDesktopWidget
         avail = QDesktopWidget().availableGeometry(self)
         self.resize(
-            min(1500, avail.width()  - 80),
-            min(980,  avail.height() - 80),
+            min(1000, avail.width()  - 60),
+            min(660,  avail.height() - 60),
         )
 
         # Qt.Tool: floating utility window that does NOT deactivate the parent.
@@ -215,18 +215,18 @@ class PhotoPopup(QDialog):
 
         toolbar = QHBoxLayout()
         self._prev_btn = QPushButton("◀  Prev")
-        self._prev_btn.setFixedWidth(90)
+        self._prev_btn.setFixedWidth(60)
         self._prev_btn.clicked.connect(self._go_prev)
 
         self._next_btn = QPushButton("Next  ▶")
-        self._next_btn.setFixedWidth(90)
+        self._next_btn.setFixedWidth(60)
         self._next_btn.clicked.connect(self._go_next)
 
         self._counter_label = QLabel("No photos")
         self._counter_label.setAlignment(Qt.AlignCenter)
 
         refresh_btn = QPushButton("Refresh")
-        refresh_btn.setFixedWidth(80)
+        refresh_btn.setFixedWidth(54)
         refresh_btn.clicked.connect(self._scan_and_filter)
 
         self._chk_iv3 = QCheckBox("IV3")
@@ -261,7 +261,7 @@ class PhotoPopup(QDialog):
 
         self._image_label = QLabel()
         self._image_label.setAlignment(Qt.AlignCenter)
-        self._image_label.setMinimumHeight(400)
+        self._image_label.setMinimumHeight(270)
         self._image_label.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
         self._image_label.setText("Select a photo")
 
@@ -270,18 +270,18 @@ class PhotoPopup(QDialog):
         self._meta_label.setWordWrap(True)
         self._meta_label.setTextFormat(Qt.RichText)
         self._meta_label.setTextInteractionFlags(Qt.TextSelectableByMouse)
-        self._meta_label.setFixedHeight(110)
+        self._meta_label.setFixedHeight(76)
         self._meta_label.setStyleSheet(
             "background: #0d0d1a; border: 1px solid #333355; "
-            "border-radius: 4px; padding: 6px 8px; "
-            "color: #e0e0e0; font-size: 13px;"
+            "border-radius: 4px; padding: 4px 6px; "
+            "color: #e0e0e0; font-size: 11px;"
         )
 
         right_layout.addWidget(self._image_label, 1)
         right_layout.addWidget(self._meta_label)
 
         splitter.addWidget(right_widget)
-        splitter.setSizes([300, 800])
+        splitter.setSizes([200, 535])
 
         root.addLayout(toolbar)
         root.addWidget(splitter, 1)

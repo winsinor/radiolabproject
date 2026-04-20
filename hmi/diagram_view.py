@@ -50,17 +50,17 @@ class NumPadDialog(QDialog):
         super().__init__(parent)
         self.setWindowTitle("Enter Value")
         self.setModal(True)
-        self.setMinimumWidth(280)
+        self.setMinimumWidth(190)
         self.setWindowFlags(Qt.Dialog | Qt.WindowStaysOnTopHint)
 
         self._result: Optional[int] = None
 
         root = QVBoxLayout(self)
-        root.setSpacing(8)
+        root.setSpacing(6)
 
         # Tag name label
         tag_lbl = QLabel(tag_name)
-        tag_lbl.setStyleSheet("font-size: 11px; color: #888;")
+        tag_lbl.setStyleSheet("font-size: 10px; color: #888;")
         root.addWidget(tag_lbl)
 
         # Display
@@ -68,22 +68,22 @@ class NumPadDialog(QDialog):
         self._display.setReadOnly(True)
         self._display.setAlignment(Qt.AlignRight)
         self._display.setStyleSheet(
-            "font-size: 28px; font-weight: bold; padding: 6px;"
+            "font-size: 20px; font-weight: bold; padding: 4px;"
             " background: #0a0a1a; color: #00bcd4; border: 1px solid #00bcd4;"
             " border-radius: 4px;"
         )
-        self._display.setMinimumHeight(56)
+        self._display.setMinimumHeight(40)
         root.addWidget(self._display)
 
         # Grid of number buttons
         grid = QGridLayout()
-        grid.setSpacing(6)
+        grid.setSpacing(4)
 
         def mk_btn(text, cb):
             b = QPushButton(text)
-            b.setMinimumSize(64, 52)
+            b.setMinimumSize(43, 37)
             b.setStyleSheet(
-                "QPushButton { font-size: 20px; font-weight: bold;"
+                "QPushButton { font-size: 14px; font-weight: bold;"
                 " background: #1a2a3a; color: #e0e0e0; border: 1px solid #445;"
                 " border-radius: 4px; }"
                 "QPushButton:pressed { background: #00bcd4; color: #000; }"
@@ -103,25 +103,25 @@ class NumPadDialog(QDialog):
         # Right column: C (clear) and OK
         clear_btn = mk_btn("C", self._clear)
         clear_btn.setStyleSheet(
-            "QPushButton { font-size: 18px; background: #37474f; color: #ffb300;"
+            "QPushButton { font-size: 13px; background: #37474f; color: #ffb300;"
             " border: 1px solid #556; border-radius: 4px; }"
             "QPushButton:pressed { background: #ffb300; color: #000; }"
         )
 
         ok_btn = mk_btn("OK", self._confirm)
         ok_btn.setStyleSheet(
-            "QPushButton { font-size: 18px; background: #00695c; color: #fff;"
+            "QPushButton { font-size: 13px; background: #00695c; color: #fff;"
             " border: 1px solid #00897b; border-radius: 4px; }"
             "QPushButton:pressed { background: #00e676; color: #000; }"
         )
-        ok_btn.setMinimumHeight(112)  # spans 2 rows
+        ok_btn.setMinimumHeight(79)  # spans 2 rows
 
         grid.addWidget(clear_btn, 0, 3)
         grid.addWidget(ok_btn,    1, 3, 2, 1)  # span 2 rows
 
         cancel_btn = mk_btn("Cancel", self.reject)
         cancel_btn.setStyleSheet(
-            "QPushButton { font-size: 16px; background: #2a1a1a; color: #ef9a9a;"
+            "QPushButton { font-size: 12px; background: #2a1a1a; color: #ef9a9a;"
             " border: 1px solid #556; border-radius: 4px; }"
             "QPushButton:pressed { background: #b71c1c; color: #fff; }"
         )
@@ -180,26 +180,26 @@ class VirtualKeyboardDialog(QDialog):
         super().__init__(parent)
         self.setWindowTitle("Enter Text")
         self.setModal(True)
-        self.setMinimumWidth(580)
+        self.setMinimumWidth(390)
         self.setWindowFlags(Qt.Dialog | Qt.WindowStaysOnTopHint)
 
         self._caps = True
         self._result: Optional[str] = None
 
         root = QVBoxLayout(self)
-        root.setSpacing(6)
+        root.setSpacing(4)
 
         tag_lbl = QLabel(tag_name)
-        tag_lbl.setStyleSheet("font-size: 11px; color: #888;")
+        tag_lbl.setStyleSheet("font-size: 10px; color: #888;")
         root.addWidget(tag_lbl)
 
         self._display = QLineEdit(current_value)
         self._display.setStyleSheet(
-            "font-size: 20px; padding: 6px;"
+            "font-size: 14px; padding: 4px;"
             " background: #0a0a1a; color: #00e5ff; border: 1px solid #00e5ff;"
             " border-radius: 4px;"
         )
-        self._display.setMinimumHeight(48)
+        self._display.setMinimumHeight(34)
         self._display.setMaxLength(82)
         root.addWidget(self._display)
 
@@ -208,13 +208,13 @@ class VirtualKeyboardDialog(QDialog):
         for row_chars in self._ROWS:
             row_w = QWidget()
             row_l = QHBoxLayout(row_w)
-            row_l.setSpacing(4)
+            row_l.setSpacing(3)
             row_l.setContentsMargins(0, 0, 0, 0)
             for ch in row_chars:
                 b = QPushButton(ch)
-                b.setFixedSize(50, 44)
+                b.setFixedSize(34, 32)
                 b.setStyleSheet(
-                    "QPushButton { font-size: 16px; font-weight: bold;"
+                    "QPushButton { font-size: 11px; font-weight: bold;"
                     " background: #1a2a3a; color: #e0e0e0; border: 1px solid #445;"
                     " border-radius: 4px; }"
                     "QPushButton:pressed { background: #00bcd4; color: #000; }"
@@ -233,9 +233,9 @@ class VirtualKeyboardDialog(QDialog):
             b = QPushButton(text)
             if w:
                 b.setFixedWidth(w)
-            b.setFixedHeight(44)
+            b.setFixedHeight(32)
             default_style = (
-                "QPushButton { font-size: 14px; background: #263238; color: #ccc;"
+                "QPushButton { font-size: 11px; background: #263238; color: #ccc;"
                 " border: 1px solid #445; border-radius: 4px; }"
                 "QPushButton:pressed { background: #00bcd4; color: #000; }"
             )
@@ -243,21 +243,21 @@ class VirtualKeyboardDialog(QDialog):
             b.clicked.connect(cb)
             return b
 
-        self._caps_btn = ctrl_btn("CAPS ▲", self._toggle_caps, w=80)
+        self._caps_btn = ctrl_btn("CAPS ▲", self._toggle_caps, w=54)
         ctrl.addWidget(self._caps_btn)
 
-        ctrl.addWidget(ctrl_btn(".",  lambda: self._type_char("."), w=44))
-        ctrl.addWidget(ctrl_btn(",",  lambda: self._type_char(","), w=44))
-        ctrl.addWidget(ctrl_btn("-",  lambda: self._type_char("-"), w=44))
-        ctrl.addWidget(ctrl_btn("_",  lambda: self._type_char("_"), w=44))
+        ctrl.addWidget(ctrl_btn(".",  lambda: self._type_char("."), w=30))
+        ctrl.addWidget(ctrl_btn(",",  lambda: self._type_char(","), w=30))
+        ctrl.addWidget(ctrl_btn("-",  lambda: self._type_char("-"), w=30))
+        ctrl.addWidget(ctrl_btn("_",  lambda: self._type_char("_"), w=30))
 
         space_btn = ctrl_btn("SPACE", lambda: self._type_char(" "))
         space_btn.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
         ctrl.addWidget(space_btn)
 
-        ctrl.addWidget(ctrl_btn("⌫", self._backspace, w=54))
-        ctrl.addWidget(ctrl_btn("CLEAR", self._clear, w=76,
-            style="QPushButton { font-size: 13px; background: #37474f; color: #ffb300;"
+        ctrl.addWidget(ctrl_btn("⌫", self._backspace, w=36))
+        ctrl.addWidget(ctrl_btn("CLEAR", self._clear, w=51,
+            style="QPushButton { font-size: 11px; background: #37474f; color: #ffb300;"
                   " border: 1px solid #556; border-radius: 4px; }"
                   "QPushButton:pressed { background: #ffb300; color: #000; }"))
 
@@ -267,15 +267,15 @@ class VirtualKeyboardDialog(QDialog):
         bottom = QHBoxLayout()
         bottom.setSpacing(8)
         cancel_b = ctrl_btn("Cancel", self.reject, style=
-            "QPushButton { font-size: 15px; background: #2a1a1a; color: #ef9a9a;"
+            "QPushButton { font-size: 11px; background: #2a1a1a; color: #ef9a9a;"
             " border: 1px solid #556; border-radius: 4px; }"
             "QPushButton:pressed { background: #b71c1c; color: #fff; }")
-        cancel_b.setFixedHeight(48)
+        cancel_b.setFixedHeight(34)
         ok_b = ctrl_btn("OK", self._confirm, style=
-            "QPushButton { font-size: 16px; font-weight: bold; background: #00695c;"
+            "QPushButton { font-size: 12px; font-weight: bold; background: #00695c;"
             " color: #fff; border: 1px solid #00897b; border-radius: 4px; }"
             "QPushButton:pressed { background: #00e676; color: #000; }")
-        ok_b.setFixedHeight(48)
+        ok_b.setFixedHeight(34)
         bottom.addWidget(cancel_b)
         bottom.addWidget(ok_b)
         root.addLayout(bottom)
