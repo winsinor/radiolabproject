@@ -366,11 +366,7 @@ class DiagramView(QWidget):
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
         self.setMinimumSize(1, 1)
 
-        # Build button widgets (positioned by _reposition_buttons)
-        self._build_buttons()
-        self._build_input_buttons()
-
-        # Alarm banner overlay (only when alarm system is configured)
+        # Alarm banner — initialize before _build_buttons() which calls _reposition_buttons()
         self._alarm_banner = None
         self._alarm_banner_cfg: dict = {}
         _alarm_cfg = diagram_cfg.get("_alarm_cfg", {})
@@ -379,6 +375,10 @@ class DiagramView(QWidget):
             self._alarm_banner_cfg = _alarm_cfg.get("banner", {})
             self._alarm_banner = AlarmBannerWidget(self)
             self._alarm_banner.raise_()
+
+        # Build button widgets (positioned by _reposition_buttons)
+        self._build_buttons()
+        self._build_input_buttons()
 
         self.setAttribute(Qt.WA_OpaquePaintEvent, False)
 
