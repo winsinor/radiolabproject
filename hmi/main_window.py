@@ -153,7 +153,7 @@ class MainWindow(QMainWindow):
         edit_btn.clicked.connect(self._open_diagram_editor)
 
         self._login_btn = QPushButton("LOGIN")
-        self._login_btn.setFixedWidth(60)
+        self._login_btn.setFixedWidth(80)
         self._login_btn.setToolTip("Admin login")
         self._login_btn.clicked.connect(self._on_login)
         self._update_login_btn()

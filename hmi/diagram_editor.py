@@ -849,7 +849,7 @@ class PaletteItemWidget(QFrame):
     def __init__(self, item_type: str, label: str, parent=None):
         super().__init__(parent)
         self.item_type = item_type
-        self.setFixedSize(84, 84)
+        self.setFixedSize(84, 92)
         self.setFrameShape(QFrame.StyledPanel)
         self.setCursor(Qt.OpenHandCursor)
         self.setToolTip(f"Drag onto canvas to place a {label}")
@@ -863,6 +863,7 @@ class PaletteItemWidget(QFrame):
         icon = _PaletteIcon(item_type)
         lbl  = QLabel(label)
         lbl.setAlignment(Qt.AlignCenter)
+        lbl.setWordWrap(True)
         lbl.setStyleSheet(
             "font-size: 10px; color: #ccc; border: none; background: transparent;"
         )
@@ -1691,7 +1692,7 @@ class DiagramEditorDialog(QDialog):
         lay.addWidget(zoom_out_btn)
 
         self._zoom_lbl = QLabel("100%")
-        self._zoom_lbl.setFixedWidth(46)
+        self._zoom_lbl.setFixedWidth(52)
         self._zoom_lbl.setAlignment(Qt.AlignCenter)
         self._zoom_lbl.setStyleSheet("color: #ccc; font-size: 11px;")
         lay.addWidget(self._zoom_lbl)
@@ -1747,11 +1748,21 @@ class DiagramEditorDialog(QDialog):
             "QPushButton:hover { background: #00897b; }"
         )
         lay.addWidget(save_btn)
+
+        lay.addSpacing(16)
+        exit_btn = btn("Exit to Desktop", self._exit_to_desktop,
+                       "Close the HMI and return to the Windows desktop")
+        exit_btn.setStyleSheet(
+            "QPushButton { background: #7f0000; color: #ffcdd2;"
+            " border-radius: 4px; padding: 4px 12px; font-weight: bold; }"
+            "QPushButton:hover { background: #b71c1c; }"
+        )
+        lay.addWidget(exit_btn)
         return bar
 
     def _make_palette(self) -> QWidget:
         w = QWidget()
-        w.setFixedWidth(100)
+        w.setFixedWidth(108)
         w.setStyleSheet("background: #0d0d1a; border-right: 1px solid #333;")
         lay = QVBoxLayout(w)
         lay.setContentsMargins(8, 12, 8, 8)
@@ -2020,6 +2031,21 @@ class DiagramEditorDialog(QDialog):
             )
         except Exception as exc:
             QMessageBox.critical(self, "Save Error", f"Could not write config.json:\n{exc}")
+
+    def _exit_to_desktop(self) -> None:
+        """Close the HMI entirely and return to the Windows desktop."""
+        reply = QMessageBox.question(
+            self,
+            "Exit to Desktop",
+            "Close the HMI and return to the Windows desktop?\n\n"
+            "The HMI will not restart automatically until the next login\n"
+            "or until start_hmi.bat is run manually.",
+            QMessageBox.Yes | QMessageBox.No,
+            QMessageBox.No,
+        )
+        if reply == QMessageBox.Yes:
+            self.accept()
+            QApplication.instance().exit(2)
 
     # ── helpers ────────────────────────────────────────────────────────────
 

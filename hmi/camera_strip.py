@@ -156,7 +156,7 @@ class CameraThumbPanel(QWidget):
 
         # ---- Header: camera name (left) + vision status (right) ----
         header_w = QWidget()
-        header_w.setFixedHeight(20)
+        header_w.setFixedHeight(24)
         header_w.setStyleSheet("background: transparent;")
         header_layout = QHBoxLayout(header_w)
         header_layout.setContentsMargins(0, 0, 0, 0)

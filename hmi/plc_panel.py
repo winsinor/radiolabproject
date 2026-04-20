@@ -145,13 +145,13 @@ class PLCPanel(QWidget):
 
             val_label = QLabel("OFF")
             val_label.setObjectName("value_label")
-            val_label.setFixedWidth(26)
+            val_label.setFixedWidth(32)
             val_label.setAlignment(Qt.AlignCenter)
             self._bit_val[tag] = val_label
 
             toggle_btn = QPushButton("Toggle")
             toggle_btn.setObjectName("toggle_btn_off")
-            toggle_btn.setFixedWidth(40)
+            toggle_btn.setFixedWidth(56)
             toggle_btn.clicked.connect(lambda checked, t=tag: self._toggle_bit(t))
             self._bit_toggle[tag] = toggle_btn
 
@@ -181,16 +181,16 @@ class PLCPanel(QWidget):
             name_label.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
             name_label.setToolTip(tag)
 
-            lcd = QLCDNumber(8)
+            lcd = QLCDNumber(10)
             lcd.setSegmentStyle(QLCDNumber.Flat)
             lcd.setFixedHeight(22)
-            lcd.setMinimumWidth(54)
+            lcd.setMinimumWidth(80)
             lcd.display(0)
             self._dint_lcd[tag] = lcd
 
             spin = QSpinBox()
             spin.setRange(-2_147_483_648, 2_147_483_647)
-            spin.setFixedWidth(60)
+            spin.setFixedWidth(90)
             spin.setToolTip("Enter value to write")
             self._dint_spin[tag] = spin
 

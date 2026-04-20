@@ -215,18 +215,18 @@ class PhotoPopup(QDialog):
 
         toolbar = QHBoxLayout()
         self._prev_btn = QPushButton("◀  Prev")
-        self._prev_btn.setFixedWidth(60)
+        self._prev_btn.setFixedWidth(76)
         self._prev_btn.clicked.connect(self._go_prev)
 
         self._next_btn = QPushButton("Next  ▶")
-        self._next_btn.setFixedWidth(60)
+        self._next_btn.setFixedWidth(76)
         self._next_btn.clicked.connect(self._go_next)
 
         self._counter_label = QLabel("No photos")
         self._counter_label.setAlignment(Qt.AlignCenter)
 
         refresh_btn = QPushButton("Refresh")
-        refresh_btn.setMinimumWidth(54)
+        refresh_btn.setMinimumWidth(72)
         refresh_btn.clicked.connect(self._scan_and_filter)
 
         self._chk_iv3 = QCheckBox("IV3")
@@ -270,7 +270,7 @@ class PhotoPopup(QDialog):
         self._meta_label.setWordWrap(True)
         self._meta_label.setTextFormat(Qt.RichText)
         self._meta_label.setTextInteractionFlags(Qt.TextSelectableByMouse)
-        self._meta_label.setFixedHeight(76)
+        self._meta_label.setMinimumHeight(90)
         self._meta_label.setStyleSheet(
             "background: #0d0d1a; border: 1px solid #333355; "
             "border-radius: 4px; padding: 4px 6px; "
