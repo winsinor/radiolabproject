@@ -373,41 +373,41 @@ class ExportDialog(QDialog):
 
         matched: List[str] = []
 
-        for entry in os.scandir(self._watch_dir):
-            if not entry.is_file():
-                continue
+        for dirpath, _dirs, filenames in os.walk(self._watch_dir):
+            for name in filenames:
+                ext  = os.path.splitext(name)[1].lower()
+                is_photo = ext in IMAGE_EXTENSIONS
+                is_csv   = ext in CSV_EXTENSIONS
 
-            ext  = os.path.splitext(entry.name)[1].lower()
-            is_photo = ext in IMAGE_EXTENSIONS
-            is_csv   = ext in CSV_EXTENSIONS
-
-            # File-type filter
-            if is_photo and not want_photos:
-                continue
-            if is_csv and not want_csvs:
-                continue
-            if not is_photo and not is_csv:
-                continue
-
-            # Date range filter (file modification time)
-            try:
-                mtime = entry.stat().st_mtime
-            except OSError:
-                continue
-            if not (start_ts <= mtime <= end_ts):
-                continue
-
-            # Filename substring filter
-            if substr and substr not in entry.name.lower():
-                continue
-
-            # Camera / occasion filter (photos only — CSVs pass through)
-            if is_photo and cam_choice != "All cameras":
-                info = self._photo_manager.parse_filename(entry.path)
-                if info.camera.upper() != cam_choice.upper():
+                # File-type filter
+                if is_photo and not want_photos:
+                    continue
+                if is_csv and not want_csvs:
+                    continue
+                if not is_photo and not is_csv:
                     continue
 
-            matched.append(entry.path)
+                full_path = os.path.join(dirpath, name)
+
+                # Date range filter (file modification time)
+                try:
+                    mtime = os.path.getmtime(full_path)
+                except OSError:
+                    continue
+                if not (start_ts <= mtime <= end_ts):
+                    continue
+
+                # Filename substring filter
+                if substr and substr not in name.lower():
+                    continue
+
+                # Camera / occasion filter (photos only — CSVs pass through)
+                if is_photo and cam_choice != "All cameras":
+                    info = self._photo_manager.parse_filename(full_path)
+                    if info.camera.upper() != cam_choice.upper():
+                        continue
+
+                matched.append(full_path)
 
         matched.sort(key=lambda p: os.path.getmtime(p))
         return matched
