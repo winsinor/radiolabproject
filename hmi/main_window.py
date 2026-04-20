@@ -65,9 +65,11 @@ class MainWindow(QMainWindow):
         pin_tag: str = "",
         plc_client=None,
         batch_report_cfg: Optional[dict] = None,
+        photo_export_limit: int = 1000,
     ):
         super().__init__()
         self._photo_manager = photo_manager
+        self._photo_export_limit = photo_export_limit
         self._popup: Optional[PhotoPopup] = None
         self._diagram_view = None
         self._project_root = project_root
@@ -298,6 +300,7 @@ class MainWindow(QMainWindow):
         dlg = ExportDialog(
             watch_directory=self._photo_manager.watch_directory,
             photo_manager=self._photo_manager,
+            photo_export_limit=self._photo_export_limit,
             parent=self,
         )
         dlg.setStyleSheet(self.styleSheet())

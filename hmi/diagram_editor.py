@@ -1662,6 +1662,15 @@ class DiagramEditorDialog(QDialog):
         self._enable_btn.toggled.connect(self._on_enable_toggled)
         lay.addWidget(self._enable_btn)
 
+        settings_btn = btn("Settings…", self._open_settings,
+                           "Edit general HMI settings (photo export limit, etc.)")
+        settings_btn.setStyleSheet(
+            "QPushButton { background: #1a237e; color: #c5cae9;"
+            " border-radius: 4px; padding: 4px 12px; }"
+            "QPushButton:hover { background: #283593; }"
+        )
+        lay.addWidget(settings_btn)
+
         load_backup_btn = btn("Load Backup…", self._load_backup,
                               "Restore config.json from a previous backup")
         load_backup_btn.setStyleSheet(
@@ -1859,6 +1868,85 @@ class DiagramEditorDialog(QDialog):
         except Exception as exc:
             QMessageBox.critical(self, "Save Error",
                                  f"Could not write config.json:\n{exc}")
+
+    def _open_settings(self) -> None:
+        """Open a small dialog for editing general config settings."""
+        try:
+            with open(self._config_path, "r", encoding="utf-8") as f:
+                cfg = json.load(f)
+        except Exception as exc:
+            QMessageBox.warning(self, "Load Error", f"Could not read config.json:\n{exc}")
+            return
+
+        current_limit = cfg.get("photos", {}).get("photo_export_limit", 1000)
+
+        dlg = QDialog(self)
+        dlg.setWindowTitle("HMI Settings")
+        dlg.setWindowFlags(dlg.windowFlags() & ~Qt.WindowContextHelpButtonHint)
+        dlg.setMinimumWidth(320)
+        layout = QVBoxLayout(dlg)
+        layout.setSpacing(12)
+        layout.setContentsMargins(16, 16, 16, 16)
+
+        form = QFormLayout()
+        form.setSpacing(8)
+
+        spin = QSpinBox()
+        spin.setRange(1, 100000)
+        spin.setValue(current_limit)
+        spin.setSuffix("  photos")
+        spin.setToolTip(
+            "Maximum number of photos included in a single export.\n"
+            "CSVs are always exported in full regardless of this limit.\n"
+            "Increase this value to export more photos at once."
+        )
+        form.addRow("Photo export limit:", spin)
+        layout.addLayout(form)
+
+        note = QLabel(
+            "Changes take effect immediately when the\n"
+            "Export dialog is next opened."
+        )
+        note.setStyleSheet("color: #888; font-size: 10px;")
+        layout.addWidget(note)
+
+        btn_row = QHBoxLayout()
+        btn_row.addStretch()
+        ok_btn = QPushButton("Save")
+        ok_btn.setDefault(True)
+        cancel_btn = QPushButton("Cancel")
+        ok_btn.clicked.connect(dlg.accept)
+        cancel_btn.clicked.connect(dlg.reject)
+        btn_row.addWidget(ok_btn)
+        btn_row.addWidget(cancel_btn)
+        layout.addLayout(btn_row)
+
+        if dlg.exec_() != QDialog.Accepted:
+            return
+
+        new_limit = spin.value()
+        if new_limit == current_limit:
+            return
+
+        try:
+            with open(self._config_path, "r", encoding="utf-8") as f:
+                on_disk = json.load(f)
+        except Exception as exc:
+            QMessageBox.critical(self, "Save Error", f"Could not read config.json:\n{exc}")
+            return
+
+        self._write_backup()
+        on_disk.setdefault("photos", {})["photo_export_limit"] = new_limit
+        try:
+            with open(self._config_path, "w", encoding="utf-8") as f:
+                json.dump(on_disk, f, indent=2)
+            QMessageBox.information(
+                self, "Saved",
+                f"Photo export limit updated to {new_limit}.\n"
+                "Restart the HMI to apply."
+            )
+        except Exception as exc:
+            QMessageBox.critical(self, "Save Error", f"Could not write config.json:\n{exc}")
 
     # ── helpers ────────────────────────────────────────────────────────────
 

@@ -257,6 +257,7 @@ def main() -> None:
         pin_tag=hmi_cfg.get("admin_pin_tag", ""),
         plc_client=plc_client,
         batch_report_cfg=batch_report_cfg if batch_report_cfg else None,
+        photo_export_limit=photo_cfg.get("photo_export_limit", 1000),
     )
 
     # ------------------------------------------------------------------

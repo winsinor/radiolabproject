@@ -124,10 +124,17 @@ class _CopyWorker(QThread):
 # ──────────────────────────────────────────────────────────────────────
 
 class ExportDialog(QDialog):
-    def __init__(self, watch_directory: str, photo_manager: PhotoManager, parent=None):
+    def __init__(
+        self,
+        watch_directory: str,
+        photo_manager: PhotoManager,
+        photo_export_limit: int = 1000,
+        parent=None,
+    ):
         super().__init__(parent)
-        self._watch_dir     = watch_directory
-        self._photo_manager = photo_manager
+        self._watch_dir          = watch_directory
+        self._photo_manager      = photo_manager
+        self._photo_export_limit = photo_export_limit
         self._drives: List[DriveInfo] = []
         self._worker: Optional[_CopyWorker] = None
         self._browse_path: str = ""   # set when user browses manually
@@ -359,37 +366,47 @@ class ExportDialog(QDialog):
     # File scanning / filtering
     # ──────────────────────────────────────────────────────────────────
 
-    def _collect_matching_files(self) -> List[str]:
-        """Return sorted list of file paths matching all active filters."""
-        if not os.path.isdir(self._watch_dir):
-            return []
+    def _collect_matching_files(self) -> Tuple[List[str], bool]:
+        """Return (sorted file list, photo_limit_hit).
 
-        start_ts  = self._start_dt.dateTime().toSecsSinceEpoch()
-        end_ts    = self._end_dt.dateTime().toSecsSinceEpoch()
-        substr    = self._name_filter.text().strip().lower()
+        Stops adding photos once photo_export_limit is reached; CSVs are always
+        collected in full.  Returns True for photo_limit_hit when the cap fired.
+        """
+        if not os.path.isdir(self._watch_dir):
+            return [], False
+
+        start_ts   = self._start_dt.dateTime().toSecsSinceEpoch()
+        end_ts     = self._end_dt.dateTime().toSecsSinceEpoch()
+        substr     = self._name_filter.text().strip().lower()
         cam_choice = self._camera_combo.currentText()  # "All cameras" | "IV3" | "VS"
         want_photos = self._chk_photos.isChecked()
         want_csvs   = self._chk_csvs.isChecked()
 
-        matched: List[str] = []
+        photos: List[str] = []
+        csvs:   List[str] = []
+        photo_limit_hit = False
 
         for dirpath, _dirs, filenames in os.walk(self._watch_dir):
+            if photo_limit_hit and not want_csvs:
+                break  # nothing more to collect
             for name in filenames:
-                ext  = os.path.splitext(name)[1].lower()
+                ext      = os.path.splitext(name)[1].lower()
                 is_photo = ext in IMAGE_EXTENSIONS
                 is_csv   = ext in CSV_EXTENSIONS
 
-                # File-type filter
+                if not is_photo and not is_csv:
+                    continue
                 if is_photo and not want_photos:
                     continue
                 if is_csv and not want_csvs:
                     continue
-                if not is_photo and not is_csv:
+
+                # Skip photos once limit is reached (still collect CSVs)
+                if is_photo and photo_limit_hit:
                     continue
 
                 full_path = os.path.join(dirpath, name)
 
-                # Date range filter (file modification time)
                 try:
                     mtime = os.path.getmtime(full_path)
                 except OSError:
@@ -397,23 +414,27 @@ class ExportDialog(QDialog):
                 if not (start_ts <= mtime <= end_ts):
                     continue
 
-                # Filename substring filter
                 if substr and substr not in name.lower():
                     continue
 
-                # Camera / occasion filter (photos only — CSVs pass through)
                 if is_photo and cam_choice != "All cameras":
                     info = self._photo_manager.parse_filename(full_path)
                     if info.camera.upper() != cam_choice.upper():
                         continue
 
-                matched.append(full_path)
+                if is_photo:
+                    photos.append(full_path)
+                    if len(photos) >= self._photo_export_limit:
+                        photo_limit_hit = True
+                else:
+                    csvs.append(full_path)
 
-        matched.sort(key=lambda p: os.path.getmtime(p))
-        return matched
+        photos.sort(key=lambda p: os.path.getmtime(p))
+        csvs.sort(key=lambda p: os.path.getmtime(p))
+        return photos + csvs, photo_limit_hit
 
     def _update_preview(self) -> None:
-        files = self._collect_matching_files()
+        files, limit_hit = self._collect_matching_files()
         n_photos = sum(1 for f in files if os.path.splitext(f)[1].lower() in IMAGE_EXTENSIONS)
         n_csvs   = sum(1 for f in files if os.path.splitext(f)[1].lower() in CSV_EXTENSIONS)
 
@@ -424,7 +445,13 @@ class ExportDialog(QDialog):
             parts.append(f"{n_csvs} CSV file{'s' if n_csvs != 1 else ''}")
 
         if parts:
-            self._preview_label.setText(f"Ready to export:  {',  '.join(parts)}")
+            text = f"Ready to export:  {',  '.join(parts)}"
+            if limit_hit:
+                text += (
+                    f"  ⚠ Photo limit of {self._photo_export_limit} reached "
+                    f"— increase limit in Edit Diagram → Settings to export more."
+                )
+            self._preview_label.setText(text)
         else:
             self._preview_label.setText("No files match the current filters.")
 
@@ -444,7 +471,7 @@ class ExportDialog(QDialog):
             )
             return
 
-        files = self._collect_matching_files()
+        files, limit_hit = self._collect_matching_files()
         if not files:
             QMessageBox.information(self, "Nothing to export",
                                     "No files match the current filters.")
@@ -460,10 +487,16 @@ class ExportDialog(QDialog):
         if not self._browse_path and drive:
             space_line = f"Drive free space: {drive.free_gb:.2f} GB\n\n"
 
+        limit_note = (
+            f"⚠ Photo limit of {self._photo_export_limit} reached.\n"
+            "Only the first photos found are included.\n\n"
+            if limit_hit else ""
+        )
         msg = (
             f"Export {len(files)} file(s) to:\n"
             f"  {dest_dir}\n\n"
             f"{space_line}"
+            f"{limit_note}"
             "Continue?"
         )
         if QMessageBox.question(self, "Confirm Export", msg) != QMessageBox.Yes:
