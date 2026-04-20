@@ -226,7 +226,7 @@ class PhotoPopup(QDialog):
         self._counter_label.setAlignment(Qt.AlignCenter)
 
         refresh_btn = QPushButton("Refresh")
-        refresh_btn.setFixedWidth(54)
+        refresh_btn.setMinimumWidth(54)
         refresh_btn.clicked.connect(self._scan_and_filter)
 
         self._chk_iv3 = QCheckBox("IV3")

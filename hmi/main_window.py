@@ -118,7 +118,7 @@ class MainWindow(QMainWindow):
 
         # Bypass / Inspection mode toggle (admin-protected) — hidden when not configured
         self._bypass_btn = QPushButton("✓ INSPECTION")
-        self._bypass_btn.setFixedWidth(88)
+        self._bypass_btn.setMinimumWidth(100)
         self._bypass_btn.setToolTip("Toggle between Inspection and Bypass mode (admin required)")
         self._bypass_btn.clicked.connect(self._toggle_bypass)
         self._bypass_btn.setVisible(bool(bypass_write_tag))

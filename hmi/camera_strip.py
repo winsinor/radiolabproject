@@ -156,7 +156,7 @@ class CameraThumbPanel(QWidget):
 
         # ---- Header: camera name (left) + vision status (right) ----
         header_w = QWidget()
-        header_w.setFixedHeight(16)
+        header_w.setFixedHeight(20)
         header_w.setStyleSheet("background: transparent;")
         header_layout = QHBoxLayout(header_w)
         header_layout.setContentsMargins(0, 0, 0, 0)
@@ -164,7 +164,7 @@ class CameraThumbPanel(QWidget):
 
         title = QLabel(camera_name)
         title.setStyleSheet(
-            "font-weight: bold; font-size: 11px; color: #00bcd4; "
+            "font-weight: bold; font-size: 14px; color: #00bcd4; "
             "background: transparent; border: none;"
         )
 
