@@ -133,8 +133,9 @@ class ExportDialog(QDialog):
         self._browse_path: str = ""   # set when user browses manually
 
         self.setWindowTitle("Export Files to USB")
-        self.setMinimumWidth(640)
+        self.setMinimumWidth(430)
         self.setModal(True)
+        self.setWindowFlags(Qt.Dialog | Qt.WindowTitleHint | Qt.WindowCloseButtonHint)
 
         self._build_ui()
         self._refresh_drives()
@@ -184,7 +185,7 @@ class ExportDialog(QDialog):
         self._camera_combo = QComboBox()
         self._camera_combo.addItems(CAMERA_CHOICES)
         self._camera_combo.currentIndexChanged.connect(self._update_preview)
-        form.addRow("Camera / occasion:", self._camera_combo)
+        form.addRow("Select Camera:", self._camera_combo)
 
         # File type checkboxes
         type_row = QHBoxLayout()
@@ -242,7 +243,7 @@ class ExportDialog(QDialog):
         browse_btn.clicked.connect(self._browse_destination)
 
         clear_btn = QPushButton("Clear")
-        clear_btn.setFixedWidth(55)
+        clear_btn.setMinimumWidth(55)
         clear_btn.setToolTip("Remove the custom path and use the USB drive dropdown instead.")
         clear_btn.clicked.connect(self._clear_browse)
 
@@ -253,7 +254,8 @@ class ExportDialog(QDialog):
 
         self._subfolder_edit = QLineEdit()
         self._subfolder_edit.setPlaceholderText(
-            f"HMI_Export_{datetime.now().strftime('%Y%m%d_%H%M%S')}"
+            f"e.g. HMI_Export_{datetime.now().strftime('%Y%m%d_%H%M%S')}"
+            "  (or leave blank to save to root)"
         )
         dest_form.addRow("Subfolder name:", self._subfolder_edit)
 
@@ -445,12 +447,9 @@ class ExportDialog(QDialog):
                                     "No files match the current filters.")
             return
 
-        # Build destination path
+        # Build destination path — blank subfolder means save directly to drive root
         subfolder = self._subfolder_edit.text().strip()
-        if not subfolder:
-            subfolder = f"HMI_Export_{datetime.now().strftime('%Y%m%d_%H%M%S')}"
-            self._subfolder_edit.setText(subfolder)
-        dest_dir = os.path.join(dest_root, subfolder)
+        dest_dir = os.path.join(dest_root, subfolder) if subfolder else dest_root
 
         # Build confirm message — include free-space info for USB drives
         drive = self._selected_drive()
@@ -495,7 +494,8 @@ class ExportDialog(QDialog):
             f"Done.  Copied: {copied}   Skipped (already exist): {skipped}   Failed: {failed}"
         )
         dest_root = self._get_destination_root() or "?"
-        dest      = os.path.join(dest_root, self._subfolder_edit.text().strip())
+        subfolder = self._subfolder_edit.text().strip()
+        dest      = os.path.join(dest_root, subfolder) if subfolder else dest_root
         QMessageBox.information(
             self,
             "Export Complete",

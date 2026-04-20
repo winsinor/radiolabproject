@@ -109,13 +109,60 @@ class DriveInfo:
 
 # ── Main detection function ────────────────────────────────────────────
 
+def _get_removable_drives_linux() -> "List[DriveInfo]":
+    """Detect USB drives on Linux by scanning udisks2 mount points."""
+    drives: List[DriveInfo] = []
+    search_roots = ["/media", "/run/media"]
+    seen: set = set()
+
+    for base in search_roots:
+        if not os.path.isdir(base):
+            continue
+        # /media/<label> or /media/<user>/<label>
+        try:
+            top_entries = os.scandir(base)
+        except OSError:
+            continue
+        for top in top_entries:
+            candidates = []
+            if top.is_dir():
+                # Could be a direct mount (e.g. /media/USBDRIVE) or a user dir
+                if os.path.ismount(top.path):
+                    candidates.append(top.path)
+                else:
+                    try:
+                        for sub in os.scandir(top.path):
+                            if sub.is_dir() and os.path.ismount(sub.path):
+                                candidates.append(sub.path)
+                    except OSError:
+                        pass
+            for path in candidates:
+                if path in seen:
+                    continue
+                seen.add(path)
+                label = os.path.basename(path)
+                try:
+                    usage = shutil.disk_usage(path)
+                    free_gb  = usage.free  / (1024 ** 3)
+                    total_gb = usage.total / (1024 ** 3)
+                except Exception:
+                    free_gb = total_gb = 0.0
+                drives.append(DriveInfo(
+                    letter=path + os.sep,
+                    label=label,
+                    free_gb=free_gb,
+                    total_gb=total_gb,
+                ))
+                logger.debug("Detected removable drive (Linux): %s", path)
+    return drives
+
+
 def get_removable_drives() -> List[DriveInfo]:
     """Return a list of currently connected removable / hot-plug drives."""
     drives: List[DriveInfo] = []
 
     if os.name != "nt":
-        logger.debug("Non-Windows system — USB detection not available")
-        return drives
+        return _get_removable_drives_linux()
 
     try:
         bitmask = ctypes.windll.kernel32.GetLogicalDrives()
