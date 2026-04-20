@@ -318,12 +318,10 @@ class ConfigEditor(QMainWindow):
         self._dirty = False
         self._config = {}
 
-        # In-memory lists for the three tag types and diagram items
+        # In-memory lists for the three tag types
         self._bits = []
         self._dints = []
         self._strings = []
-        self._indicators = []
-        self._diagram_buttons = []
 
         central = QWidget()
         self.setCentralWidget(central)
@@ -335,8 +333,6 @@ class ConfigEditor(QMainWindow):
 
         self._tabs.addTab(self._build_plc_tab(), "PLC")
         self._tabs.addTab(self._build_hmi_tab(), "HMI Display")
-        self._tabs.addTab(self._build_diagram_tab(), "Diagram")
-        self._tabs.addTab(self._build_ftp_tab(), "FTP")
         self._tabs.addTab(self._build_photos_tab(), "Photos")
 
         # Bottom bar
@@ -413,9 +409,12 @@ class ConfigEditor(QMainWindow):
         self._hmi_title = QLineEdit()
         self._hmi_fullscreen = QCheckBox()
         self._hmi_poll = QSpinBox(); self._hmi_poll.setRange(50, 60000); self._hmi_poll.setSuffix(" ms")
+        self._camera_trigger_tag = QLineEdit()
+        self._camera_trigger_tag.setPlaceholderText("e.g. Program.UpdateCameraStrip")
         form.addRow("Window Title", self._hmi_title)
         form.addRow("Fullscreen", self._hmi_fullscreen)
         form.addRow("Display Poll Interval", self._hmi_poll)
+        form.addRow("Camera Strip Trigger Tag", self._camera_trigger_tag)
         vbox.addWidget(disp_group)
 
         theme_group = QGroupBox("Theme Colors")
@@ -438,65 +437,6 @@ class ConfigEditor(QMainWindow):
             btn.clicked.connect(self._mark_dirty)
 
         vbox.addWidget(theme_group)
-        vbox.addStretch()
-        return w
-
-    def _build_diagram_tab(self):
-        w = QWidget()
-        vbox = QVBoxLayout(w)
-
-        settings_group = QGroupBox("Settings")
-        form = QFormLayout(settings_group)
-        self._diag_enabled = QCheckBox()
-        img_row, self._diag_image = _path_row(w, "Background Image", "Select diagram image")
-        form.addRow("Enabled", self._diag_enabled)
-        form.addRow("Background Image", img_row)
-        vbox.addWidget(settings_group)
-
-        # Indicators
-        ind_box, self._ind_list, i_add, i_edit, i_rm, self._ind_refresh = \
-            _list_section("Indicators", lambda d: f"{d.get('tag', '')}  x={d.get('x',0)} y={d.get('y',0)} size={d.get('size',30)}")
-        i_add.clicked.connect(self._ind_add)
-        i_edit.clicked.connect(self._ind_edit)
-        i_rm.clicked.connect(self._ind_remove)
-        self._ind_list.doubleClicked.connect(self._ind_edit)
-        vbox.addWidget(ind_box)
-
-        # Buttons
-        btn_box, self._dbtn_list, db_add, db_edit, db_rm, self._dbtn_refresh = \
-            _list_section("Buttons", lambda d: f"{d.get('label', '')}  x={d.get('x',0)} y={d.get('y',0)}  write={d.get('write_tag','')}")
-        db_add.clicked.connect(self._dbtn_add)
-        db_edit.clicked.connect(self._dbtn_edit)
-        db_rm.clicked.connect(self._dbtn_remove)
-        self._dbtn_list.doubleClicked.connect(self._dbtn_edit)
-        vbox.addWidget(btn_box)
-
-        vbox.addStretch()
-        return w
-
-    def _build_ftp_tab(self):
-        w = QWidget()
-        vbox = QVBoxLayout(w)
-
-        group = QGroupBox("FTP Server")
-        form = QFormLayout(group)
-        self._ftp_port = QSpinBox(); self._ftp_port.setRange(1, 65535)
-        root_row, self._ftp_root = _path_row(w, "FTP Root Directory", "Select FTP root folder", is_dir=True)
-        self._ftp_pass_min = QSpinBox(); self._ftp_pass_min.setRange(1024, 65535)
-        self._ftp_pass_max = QSpinBox(); self._ftp_pass_max.setRange(1024, 65535)
-        self._ftp_max_conn = QSpinBox(); self._ftp_max_conn.setRange(1, 200)
-
-        pass_row = QHBoxLayout()
-        pass_row.addWidget(self._ftp_pass_min)
-        pass_row.addWidget(QLabel("—"))
-        pass_row.addWidget(self._ftp_pass_max)
-        pass_row.addStretch()
-
-        form.addRow("Port", self._ftp_port)
-        form.addRow("Root Directory", root_row)
-        form.addRow("Passive Ports", pass_row)
-        form.addRow("Max Connections", self._ftp_max_conn)
-        vbox.addWidget(group)
         vbox.addStretch()
         return w
 
@@ -560,66 +500,6 @@ class ConfigEditor(QMainWindow):
             self._mark_dirty()
 
     # ------------------------------------------------------------------
-    # Indicator list actions
-    # ------------------------------------------------------------------
-
-    def _ind_add(self):
-        dlg = IndicatorEditDialog(parent=self)
-        if dlg.exec_() == QDialog.Accepted:
-            self._indicators.append(dlg.result_data())
-            self._ind_refresh(self._indicators)
-            self._mark_dirty()
-
-    def _ind_edit(self):
-        row = self._ind_list.currentRow()
-        if row < 0:
-            return
-        dlg = IndicatorEditDialog(data=self._indicators[row], parent=self)
-        if dlg.exec_() == QDialog.Accepted:
-            self._indicators[row] = dlg.result_data()
-            self._ind_refresh(self._indicators)
-            self._mark_dirty()
-
-    def _ind_remove(self):
-        row = self._ind_list.currentRow()
-        if row < 0:
-            return
-        if QMessageBox.question(self, "Remove", "Remove this indicator?") == QMessageBox.Yes:
-            self._indicators.pop(row)
-            self._ind_refresh(self._indicators)
-            self._mark_dirty()
-
-    # ------------------------------------------------------------------
-    # Diagram button list actions
-    # ------------------------------------------------------------------
-
-    def _dbtn_add(self):
-        dlg = ButtonEditDialog(parent=self)
-        if dlg.exec_() == QDialog.Accepted:
-            self._diagram_buttons.append(dlg.result_data())
-            self._dbtn_refresh(self._diagram_buttons)
-            self._mark_dirty()
-
-    def _dbtn_edit(self):
-        row = self._dbtn_list.currentRow()
-        if row < 0:
-            return
-        dlg = ButtonEditDialog(data=self._diagram_buttons[row], parent=self)
-        if dlg.exec_() == QDialog.Accepted:
-            self._diagram_buttons[row] = dlg.result_data()
-            self._dbtn_refresh(self._diagram_buttons)
-            self._mark_dirty()
-
-    def _dbtn_remove(self):
-        row = self._dbtn_list.currentRow()
-        if row < 0:
-            return
-        if QMessageBox.question(self, "Remove", "Remove this button?") == QMessageBox.Yes:
-            self._diagram_buttons.pop(row)
-            self._dbtn_refresh(self._diagram_buttons)
-            self._mark_dirty()
-
-    # ------------------------------------------------------------------
     # Load / Save
     # ------------------------------------------------------------------
 
@@ -649,6 +529,7 @@ class ConfigEditor(QMainWindow):
         self._hmi_title.setText(hmi.get("title", ""))
         self._hmi_fullscreen.setChecked(hmi.get("fullscreen", True))
         self._hmi_poll.setValue(hmi.get("poll_display_interval_ms", 500))
+        self._camera_trigger_tag.setText(hmi.get("camera_strip_trigger_tag", ""))
         theme = hmi.get("theme", {})
         self._theme_bg.set_color(theme.get("background", "#1a1a2e"))
         self._theme_accent.set_color(theme.get("accent", "#00bcd4"))
@@ -656,22 +537,6 @@ class ConfigEditor(QMainWindow):
         self._theme_off.set_color(theme.get("off_color", "#b71c1c"))
         self._theme_text.set_color(theme.get("text", "#e0e0e0"))
         self._theme_panel.set_color(theme.get("panel_bg", "#0d0d1a"))
-
-        diag = hmi.get("diagram", {})
-        self._diag_enabled.setChecked(diag.get("enabled", False))
-        self._diag_image.setText(diag.get("image", ""))
-        self._indicators = list(diag.get("indicators", []))
-        self._diagram_buttons = list(diag.get("buttons", []))
-        self._ind_refresh(self._indicators)
-        self._dbtn_refresh(self._diagram_buttons)
-
-        ftp = self._config.get("ftp", {})
-        self._ftp_port.setValue(ftp.get("port", 21))
-        self._ftp_root.setText(ftp.get("root_directory", ""))
-        passive = ftp.get("passive_ports", [60000, 60100])
-        self._ftp_pass_min.setValue(passive[0] if passive else 60000)
-        self._ftp_pass_max.setValue(passive[1] if len(passive) > 1 else 60100)
-        self._ftp_max_conn.setValue(ftp.get("max_connections", 10))
 
         photos = self._config.get("photos", {})
         self._photos_watch.setText(photos.get("watch_directory", ""))
@@ -685,20 +550,20 @@ class ConfigEditor(QMainWindow):
         self._connect_change_signals()
 
     def _connect_change_signals(self):
-        for widget in (self._plc_ip, self._hmi_title, self._diag_image,
-                       self._ftp_root, self._photos_watch, self._photos_pattern):
+        for widget in (self._plc_ip, self._hmi_title,
+                       self._photos_watch, self._photos_pattern,
+                       self._camera_trigger_tag):
             try:
                 widget.textChanged.connect(self._mark_dirty)
             except RuntimeError:
                 pass
         for widget in (self._plc_slot, self._plc_poll, self._hmi_poll,
-                       self._ftp_port, self._ftp_pass_min, self._ftp_pass_max,
-                       self._ftp_max_conn, self._photos_max):
+                       self._photos_max):
             try:
                 widget.valueChanged.connect(self._mark_dirty)
             except RuntimeError:
                 pass
-        for widget in (self._hmi_fullscreen, self._diag_enabled):
+        for widget in (self._hmi_fullscreen,):
             try:
                 widget.stateChanged.connect(self._mark_dirty)
             except RuntimeError:
@@ -722,6 +587,7 @@ class ConfigEditor(QMainWindow):
             "fullscreen": self._hmi_fullscreen.isChecked(),
             "title": self._hmi_title.text().strip(),
             "poll_display_interval_ms": self._hmi_poll.value(),
+            "camera_strip_trigger_tag": self._camera_trigger_tag.text().strip(),
             "theme": {
                 "background": self._theme_bg.color(),
                 "accent": self._theme_accent.color(),
@@ -730,19 +596,8 @@ class ConfigEditor(QMainWindow):
                 "text": self._theme_text.color(),
                 "panel_bg": self._theme_panel.color(),
             },
-            "diagram": {
-                "enabled": self._diag_enabled.isChecked(),
-                "image": self._diag_image.text().strip(),
-                "indicators": list(self._indicators),
-                "buttons": list(self._diagram_buttons),
-            },
-        }
-
-        cfg["ftp"] = {
-            "port": self._ftp_port.value(),
-            "root_directory": self._ftp_root.text().strip(),
-            "passive_ports": [self._ftp_pass_min.value(), self._ftp_pass_max.value()],
-            "max_connections": self._ftp_max_conn.value(),
+            # Diagram section is owned exclusively by the diagram editor — pass through unchanged.
+            "diagram": self._config.get("hmi", {}).get("diagram", {}),
         }
 
         cfg["photos"] = {
@@ -764,8 +619,9 @@ class ConfigEditor(QMainWindow):
         dest = os.path.join(backup_dir, f"config_{ts}.json")
         try:
             shutil.copy2(config_path, dest)
-        except Exception:
-            pass  # Backup failure should not block saving
+        except Exception as exc:
+            import logging
+            logging.getLogger("hmi.config_editor").warning("Config backup failed: %s", exc)
 
     def save_config(self):
         if not self._plc_ip.text().strip():

@@ -53,12 +53,6 @@ if errorlevel 1 ( echo ERROR: Failed to install pylogix. & pause & exit /b 1 )
 echo [OK] pylogix installed.
 
 echo.
-echo Installing pyftpdlib...
-"%VENV_PIP%" install pyftpdlib==1.5.9
-if errorlevel 1 ( echo ERROR: Failed to install pyftpdlib. & pause & exit /b 1 )
-echo [OK] pyftpdlib installed.
-
-echo.
 echo Installing PyQt5...
 "%VENV_PIP%" install PyQt5==5.15.10
 if errorlevel 1 ( echo ERROR: Failed to install PyQt5. & pause & exit /b 1 )
@@ -73,29 +67,22 @@ echo [OK] Pillow installed.
 :: ---- Verify all packages importable ----
 echo.
 echo Verifying installation...
-"%VENV_PYTHON%" -c "import pylogix, ftplib, PyQt5, PIL; print('[OK] All packages verified.')"
+"%VENV_PYTHON%" -c "import pylogix, PyQt5, PIL; print('[OK] All packages verified.')"
 if errorlevel 1 (
     echo ERROR: Package verification failed. Check errors above.
     pause
     exit /b 1
 )
 
-:: ---- Create FTP root directory ----
+:: ---- Create photo watch directory ----
 echo.
-set FTP_ROOT=C:\FTPRoot
-if not exist "%FTP_ROOT%" (
-    mkdir "%FTP_ROOT%"
-    echo [OK] Created FTP root directory: %FTP_ROOT%
+set PHOTO_DIR=C:\MachinePhotos
+if not exist "%PHOTO_DIR%" (
+    mkdir "%PHOTO_DIR%"
+    echo [OK] Created photo watch directory: %PHOTO_DIR%
 ) else (
-    echo [OK] FTP root directory already exists: %FTP_ROOT%
+    echo [OK] Photo watch directory already exists: %PHOTO_DIR%
 )
-
-:: ---- Open Windows Firewall for FTP ----
-echo.
-echo Opening Windows Firewall for FTP (port 21 + passive ports 60000-60100)...
-netsh advfirewall firewall add rule name="Machine HMI FTP" protocol=TCP dir=in localport=21 action=allow >nul 2>&1
-netsh advfirewall firewall add rule name="Machine HMI FTP Passive" protocol=TCP dir=in localport=60000-60100 action=allow >nul 2>&1
-echo [OK] Firewall rules added (or already exist).
 
 :: ---- Register autostart via Windows Task Scheduler ----
 echo.

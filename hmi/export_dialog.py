@@ -53,7 +53,7 @@ from PyQt5.QtWidgets import (
     QWidget,
 )
 
-from ftp.photo_manager import PhotoManager
+from photos.photo_manager import PhotoManager
 from utils.usb_detector import DriveInfo, get_removable_drives
 
 logger = logging.getLogger("hmi.export_dialog")
@@ -124,19 +124,28 @@ class _CopyWorker(QThread):
 # ──────────────────────────────────────────────────────────────────────
 
 class ExportDialog(QDialog):
-    def __init__(self, watch_directory: str, photo_manager: PhotoManager, parent=None):
+    def __init__(
+        self,
+        watch_directory: str,
+        photo_manager: PhotoManager,
+        photo_export_limit: int = 1000,
+        parent=None,
+    ):
         super().__init__(parent)
-        self._watch_dir     = watch_directory
-        self._photo_manager = photo_manager
+        self._watch_dir          = watch_directory
+        self._photo_manager      = photo_manager
+        self._photo_export_limit = photo_export_limit
         self._drives: List[DriveInfo] = []
         self._worker: Optional[_CopyWorker] = None
         self._browse_path: str = ""   # set when user browses manually
 
         self.setWindowTitle("Export Files to USB")
-        self.setMinimumWidth(640)
+        self.setMinimumWidth(580)
         self.setModal(True)
+        self.setWindowFlags(Qt.Dialog | Qt.WindowTitleHint | Qt.WindowCloseButtonHint)
 
         self._build_ui()
+        self.resize(680, 460)
         self._refresh_drives()
         self._update_preview()
 
@@ -161,11 +170,13 @@ class ExportDialog(QDialog):
         self._start_dt = QDateTimeEdit(start)
         self._start_dt.setDisplayFormat("yyyy-MM-dd  HH:mm:ss")
         self._start_dt.setCalendarPopup(True)
+        self._start_dt.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
         self._start_dt.dateTimeChanged.connect(self._update_preview)
 
         self._end_dt = QDateTimeEdit(now)
         self._end_dt.setDisplayFormat("yyyy-MM-dd  HH:mm:ss")
         self._end_dt.setCalendarPopup(True)
+        self._end_dt.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
         self._end_dt.dateTimeChanged.connect(self._update_preview)
 
         dt_row = QHBoxLayout()
@@ -184,7 +195,7 @@ class ExportDialog(QDialog):
         self._camera_combo = QComboBox()
         self._camera_combo.addItems(CAMERA_CHOICES)
         self._camera_combo.currentIndexChanged.connect(self._update_preview)
-        form.addRow("Camera / occasion:", self._camera_combo)
+        form.addRow("Select Camera:", self._camera_combo)
 
         # File type checkboxes
         type_row = QHBoxLayout()
@@ -242,7 +253,7 @@ class ExportDialog(QDialog):
         browse_btn.clicked.connect(self._browse_destination)
 
         clear_btn = QPushButton("Clear")
-        clear_btn.setFixedWidth(55)
+        clear_btn.setMinimumWidth(55)
         clear_btn.setToolTip("Remove the custom path and use the USB drive dropdown instead.")
         clear_btn.clicked.connect(self._clear_browse)
 
@@ -253,7 +264,8 @@ class ExportDialog(QDialog):
 
         self._subfolder_edit = QLineEdit()
         self._subfolder_edit.setPlaceholderText(
-            f"HMI_Export_{datetime.now().strftime('%Y%m%d_%H%M%S')}"
+            f"e.g. HMI_Export_{datetime.now().strftime('%Y%m%d_%H%M%S')}"
+            "  (or leave blank to save to root)"
         )
         dest_form.addRow("Subfolder name:", self._subfolder_edit)
 
@@ -354,61 +366,75 @@ class ExportDialog(QDialog):
     # File scanning / filtering
     # ──────────────────────────────────────────────────────────────────
 
-    def _collect_matching_files(self) -> List[str]:
-        """Return sorted list of file paths matching all active filters."""
-        if not os.path.isdir(self._watch_dir):
-            return []
+    def _collect_matching_files(self) -> Tuple[List[str], bool]:
+        """Return (sorted file list, photo_limit_hit).
 
-        start_ts  = self._start_dt.dateTime().toSecsSinceEpoch()
-        end_ts    = self._end_dt.dateTime().toSecsSinceEpoch()
-        substr    = self._name_filter.text().strip().lower()
+        Stops adding photos once photo_export_limit is reached; CSVs are always
+        collected in full.  Returns True for photo_limit_hit when the cap fired.
+        """
+        if not os.path.isdir(self._watch_dir):
+            return [], False
+
+        start_ts   = self._start_dt.dateTime().toSecsSinceEpoch()
+        end_ts     = self._end_dt.dateTime().toSecsSinceEpoch()
+        substr     = self._name_filter.text().strip().lower()
         cam_choice = self._camera_combo.currentText()  # "All cameras" | "IV3" | "VS"
         want_photos = self._chk_photos.isChecked()
         want_csvs   = self._chk_csvs.isChecked()
 
-        matched: List[str] = []
+        photos: List[str] = []
+        csvs:   List[str] = []
+        photo_limit_hit = False
 
-        for entry in os.scandir(self._watch_dir):
-            if not entry.is_file():
-                continue
+        for dirpath, _dirs, filenames in os.walk(self._watch_dir):
+            if photo_limit_hit and not want_csvs:
+                break  # nothing more to collect
+            for name in filenames:
+                ext      = os.path.splitext(name)[1].lower()
+                is_photo = ext in IMAGE_EXTENSIONS
+                is_csv   = ext in CSV_EXTENSIONS
 
-            ext  = os.path.splitext(entry.name)[1].lower()
-            is_photo = ext in IMAGE_EXTENSIONS
-            is_csv   = ext in CSV_EXTENSIONS
-
-            # File-type filter
-            if is_photo and not want_photos:
-                continue
-            if is_csv and not want_csvs:
-                continue
-            if not is_photo and not is_csv:
-                continue
-
-            # Date range filter (file modification time)
-            try:
-                mtime = entry.stat().st_mtime
-            except OSError:
-                continue
-            if not (start_ts <= mtime <= end_ts):
-                continue
-
-            # Filename substring filter
-            if substr and substr not in entry.name.lower():
-                continue
-
-            # Camera / occasion filter (photos only — CSVs pass through)
-            if is_photo and cam_choice != "All cameras":
-                info = self._photo_manager.parse_filename(entry.path)
-                if info.camera.upper() != cam_choice.upper():
+                if not is_photo and not is_csv:
+                    continue
+                if is_photo and not want_photos:
+                    continue
+                if is_csv and not want_csvs:
                     continue
 
-            matched.append(entry.path)
+                # Skip photos once limit is reached (still collect CSVs)
+                if is_photo and photo_limit_hit:
+                    continue
 
-        matched.sort(key=lambda p: os.path.getmtime(p))
-        return matched
+                full_path = os.path.join(dirpath, name)
+
+                try:
+                    mtime = os.path.getmtime(full_path)
+                except OSError:
+                    continue
+                if not (start_ts <= mtime <= end_ts):
+                    continue
+
+                if substr and substr not in name.lower():
+                    continue
+
+                if is_photo and cam_choice != "All cameras":
+                    info = self._photo_manager.parse_filename(full_path)
+                    if info.camera.upper() != cam_choice.upper():
+                        continue
+
+                if is_photo:
+                    photos.append(full_path)
+                    if len(photos) >= self._photo_export_limit:
+                        photo_limit_hit = True
+                else:
+                    csvs.append(full_path)
+
+        photos.sort(key=lambda p: os.path.getmtime(p))
+        csvs.sort(key=lambda p: os.path.getmtime(p))
+        return photos + csvs, photo_limit_hit
 
     def _update_preview(self) -> None:
-        files = self._collect_matching_files()
+        files, limit_hit = self._collect_matching_files()
         n_photos = sum(1 for f in files if os.path.splitext(f)[1].lower() in IMAGE_EXTENSIONS)
         n_csvs   = sum(1 for f in files if os.path.splitext(f)[1].lower() in CSV_EXTENSIONS)
 
@@ -419,7 +445,13 @@ class ExportDialog(QDialog):
             parts.append(f"{n_csvs} CSV file{'s' if n_csvs != 1 else ''}")
 
         if parts:
-            self._preview_label.setText(f"Ready to export:  {',  '.join(parts)}")
+            text = f"Ready to export:  {',  '.join(parts)}"
+            if limit_hit:
+                text += (
+                    f"  ⚠ Photo limit of {self._photo_export_limit} reached "
+                    f"— increase limit in Edit Diagram → Settings to export more."
+                )
+            self._preview_label.setText(text)
         else:
             self._preview_label.setText("No files match the current filters.")
 
@@ -439,18 +471,15 @@ class ExportDialog(QDialog):
             )
             return
 
-        files = self._collect_matching_files()
+        files, limit_hit = self._collect_matching_files()
         if not files:
             QMessageBox.information(self, "Nothing to export",
                                     "No files match the current filters.")
             return
 
-        # Build destination path
+        # Build destination path — blank subfolder means save directly to drive root
         subfolder = self._subfolder_edit.text().strip()
-        if not subfolder:
-            subfolder = f"HMI_Export_{datetime.now().strftime('%Y%m%d_%H%M%S')}"
-            self._subfolder_edit.setText(subfolder)
-        dest_dir = os.path.join(dest_root, subfolder)
+        dest_dir = os.path.join(dest_root, subfolder) if subfolder else dest_root
 
         # Build confirm message — include free-space info for USB drives
         drive = self._selected_drive()
@@ -458,10 +487,16 @@ class ExportDialog(QDialog):
         if not self._browse_path and drive:
             space_line = f"Drive free space: {drive.free_gb:.2f} GB\n\n"
 
+        limit_note = (
+            f"⚠ Photo limit of {self._photo_export_limit} reached.\n"
+            "Only the first photos found are included.\n\n"
+            if limit_hit else ""
+        )
         msg = (
             f"Export {len(files)} file(s) to:\n"
             f"  {dest_dir}\n\n"
             f"{space_line}"
+            f"{limit_note}"
             "Continue?"
         )
         if QMessageBox.question(self, "Confirm Export", msg) != QMessageBox.Yes:
@@ -495,7 +530,8 @@ class ExportDialog(QDialog):
             f"Done.  Copied: {copied}   Skipped (already exist): {skipped}   Failed: {failed}"
         )
         dest_root = self._get_destination_root() or "?"
-        dest      = os.path.join(dest_root, self._subfolder_edit.text().strip())
+        subfolder = self._subfolder_edit.text().strip()
+        dest      = os.path.join(dest_root, subfolder) if subfolder else dest_root
         QMessageBox.information(
             self,
             "Export Complete",

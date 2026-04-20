@@ -5,11 +5,10 @@ Startup sequence:
   1. Load config.json
   2. Normalise tag entries (plain strings → dicts with label)
   3. Build and apply themed stylesheet from style_template.qss
-  4. Start the FTP server (daemon thread)
-  5. Create the Qt application and MainWindow
-  6. Start the PLCPoller (QThread) and connect its signals
-  7. Enter the Qt event loop
-  8. On exit: stop PLCPoller cleanly
+  4. Create the Qt application and MainWindow
+  5. Start the PLCPoller (QThread) and connect its signals
+  6. Enter the Qt event loop
+  7. On exit: stop PLCPoller cleanly
 
 Run:
   python main.py
@@ -31,8 +30,7 @@ os.environ.setdefault("QT_OPENGL", "software")
 
 from PyQt5.QtWidgets import QApplication
 
-from ftp.photo_manager import PhotoManager
-from ftp.server import FTPServer
+from photos.photo_manager import PhotoManager
 from hmi.main_window import MainWindow
 from plc.client import PLCClient
 from plc.poller import PLCPoller
@@ -51,8 +49,25 @@ def load_config() -> dict:
     if not os.path.isfile(CONFIG_PATH):
         logger.error("config.json not found at %s", CONFIG_PATH)
         sys.exit(1)
-    with open(CONFIG_PATH, "r", encoding="utf-8") as f:
-        return json.load(f)
+    try:
+        with open(CONFIG_PATH, "r", encoding="utf-8") as f:
+            cfg = json.load(f)
+    except json.JSONDecodeError as exc:
+        logger.error("config.json is malformed: %s", exc)
+        sys.exit(1)
+    # Validate required keys so later code gets a clear error instead of KeyError
+    missing = []
+    for section, keys in (("plc", ["ip_address"]), ("hmi", []), ("photos", ["watch_directory"])):
+        if section not in cfg:
+            missing.append(section)
+            continue
+        for key in keys:
+            if key not in cfg[section]:
+                missing.append(f"{section}.{key}")
+    if missing:
+        logger.error("config.json is missing required fields: %s", ", ".join(missing))
+        sys.exit(1)
+    return cfg
 
 
 def normalise_tag_entry(entry) -> dict:
@@ -86,6 +101,9 @@ def build_stylesheet(theme: dict) -> str:
         return ""
     with open(STYLE_TEMPLATE_PATH, "r", encoding="utf-8") as f:
         qss = f.read()
+    # Inject the resources directory path (forward slashes required by Qt QSS url())
+    resources_dir = os.path.join(PROJECT_ROOT, "hmi", "resources").replace("\\", "/")
+    qss = qss.replace("{resources_dir}", resources_dir)
     for key, value in theme.items():
         qss = qss.replace("{" + key + "}", value)
     return qss
@@ -96,7 +114,6 @@ def main() -> None:
 
     cfg = load_config()
     plc_cfg   = cfg["plc"]
-    ftp_cfg   = cfg["ftp"]
     hmi_cfg   = cfg["hmi"]
     photo_cfg = cfg["photos"]
 
@@ -139,30 +156,75 @@ def main() -> None:
             if t and t not in dint_names:
                 dint_names.append(t)
 
+        # Numeric input display tags (DINT reads)
+        for ni in diagram_cfg.get("numeric_inputs", []):
+            t = ni.get("display_tag", "")
+            if t and t not in dint_names:
+                dint_names.append(t)
+
+        # String displays (STRING reads)
+        for sd in diagram_cfg.get("string_displays", []):
+            t = sd.get("tag", "")
+            if t and t not in string_names:
+                string_names.append(t)
+
+        # String input display tags (STRING reads)
+        for si in diagram_cfg.get("string_inputs", []):
+            t = si.get("display_tag", "")
+            if t and t not in string_names:
+                string_names.append(t)
+
+    # Alarm bits and description strings
+    alarm_cfg = hmi_cfg.get("alarms", {})
+    if alarm_cfg.get("enabled"):
+        _base_bit = alarm_cfg.get("bit_tag", "Program:MainProgram.Alarm")
+        _base_str = alarm_cfg.get("description_tag", "Program:MainProgram.AlarmDescription")
+        _count = int(alarm_cfg.get("count", 50))
+        for _i in range(_count):
+            _t = f"{_base_bit}[{_i}]"
+            if _t not in bit_names:
+                bit_names.append(_t)
+            _t = f"{_base_str}[{_i}]"
+            if _t not in string_names:
+                string_names.append(_t)
+    else:
+        alarm_cfg = {}
+
+    # Camera-strip refresh trigger tag (BOOL read, oneshot from PLC)
+    camera_trigger_tag = hmi_cfg.get("camera_strip_trigger_tag", "")
+    if camera_trigger_tag and camera_trigger_tag not in bit_names:
+        bit_names.append(camera_trigger_tag)
+
+    # Camera vision-status tags (one per camera, BOOL reads)
+    camera_status_tags: dict = hmi_cfg.get("camera_status_tags", {})
+    for tag in camera_status_tags.values():
+        if tag and tag not in bit_names:
+            bit_names.append(tag)
+
+    # Bypass mode state tag (BOOL read)
+    bypass_state_tag = hmi_cfg.get("bypass_state_tag", "")
+    if bypass_state_tag and bypass_state_tag not in bit_names:
+        bit_names.append(bypass_state_tag)
+
+    # Batch report trigger tag (BOOL read, oneshot)
+    batch_report_cfg = hmi_cfg.get("batch_report", {})
+    batch_end_tag = batch_report_cfg.get("trigger_tag", "")
+    if batch_end_tag and batch_end_tag not in bit_names:
+        bit_names.append(batch_end_tag)
+    # Also register any PLC tags referenced in the report rows
+    for row in batch_report_cfg.get("rows", []):
+        for t in ([row.get("tag")] + list(row.get("vars", {}).values())):
+            if t and t not in bit_names and t not in dint_names and t not in string_names:
+                dint_names.append(t)
+
     # ------------------------------------------------------------------
-    # 1. FTP server
+    # 1. Photo manager
     # ------------------------------------------------------------------
     photo_manager = PhotoManager(
         watch_directory=photo_cfg["watch_directory"],
         filename_pattern=photo_cfg.get("filename_pattern", ""),
         max_photos=photo_cfg.get("max_photos_displayed", 200),
     )
-
-    ftp_server = FTPServer(
-        root_directory=ftp_cfg["root_directory"],
-        port=ftp_cfg.get("port", 21),
-        passive_ports=tuple(ftp_cfg.get("passive_ports", [60000, 60100])),
-        max_connections=ftp_cfg.get("max_connections", 10),
-        on_file_received=None,  # wired after window exists
-    )
-    try:
-        ftp_server.start()
-    except OSError:
-        # Port already in use — logged in detail by FTPServer.start().
-        # The HMI can still run for PLC monitoring; cameras just won't upload
-        # until the port conflict is resolved and the HMI is restarted.
-        logger.warning("FTP server could not start — HMI continuing without FTP.")
-        ftp_server = None
 
     # ------------------------------------------------------------------
     # 2. Qt application
@@ -183,11 +245,12 @@ def main() -> None:
         slot=plc_cfg.get("slot", 0),
     )
 
-    def write_tag(tag: str, value: Any) -> None:
-        """Called from the GUI thread when the user writes a tag."""
+    def write_tag(tag: str, value: Any) -> bool:
+        """Called from the GUI thread when the user writes a tag. Returns True on success."""
         ok = plc_client.write_tag(tag, value)
         if not ok:
             logger.warning("Write failed: %s = %r", tag, value)
+        return ok
 
     # ------------------------------------------------------------------
     # 4. MainWindow
@@ -203,11 +266,16 @@ def main() -> None:
         diagram_cfg=diagram_cfg,
         theme=theme,
         project_root=PROJECT_ROOT,
+        camera_strip_trigger_tag=camera_trigger_tag,
+        camera_status_tags=camera_status_tags,
+        bypass_write_tag=hmi_cfg.get("bypass_write_tag", ""),
+        bypass_state_tag=bypass_state_tag,
+        pin_tag=hmi_cfg.get("admin_pin_tag", ""),
+        plc_client=plc_client,
+        batch_report_cfg=batch_report_cfg if batch_report_cfg else None,
+        photo_export_limit=photo_cfg.get("photo_export_limit", 1000),
+        alarm_cfg=alarm_cfg if alarm_cfg else None,
     )
-
-    # Wire FTP callback now that the window exists (avoids race condition)
-    if ftp_server is not None:
-        ftp_server.on_file_received = window.notify_new_photo
 
     # ------------------------------------------------------------------
     # 5. PLC poller
@@ -225,11 +293,7 @@ def main() -> None:
     poller.connection_status.connect(window.on_connection_status)
     poller.start()
 
-    logger.info(
-        "HMI ready — PLC: %s  FTP port: %d",
-        plc_cfg["ip_address"],
-        ftp_cfg.get("port", 21),
-    )
+    logger.info("HMI ready — PLC: %s", plc_cfg["ip_address"])
 
     # ------------------------------------------------------------------
     # 6. Run event loop
@@ -242,8 +306,6 @@ def main() -> None:
     logger.info("Shutting down…")
     poller.stop()
     poller.wait(3000)
-    if ftp_server is not None:
-        ftp_server.stop()
     plc_client.close()
     logger.info("=== Machine HMI stopped ===")
     sys.exit(exit_code)

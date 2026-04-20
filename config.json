@@ -25,16 +25,45 @@
       ]
     }
   },
-  "ftp": {
-    "port": 21,
-    "root_directory": "C:\\FTPRoot",
-    "passive_ports": [60000, 60100],
-    "max_connections": 10
-  },
   "hmi": {
     "fullscreen": false,
     "title": "Machine HMI",
     "poll_display_interval_ms": 500,
+    "camera_strip_trigger_tag": "Program.UpdateCameraStrip",
+    "camera_status_tags": {
+      "IV3": "",
+      "VS1": "",
+      "VS2": ""
+    },
+    "bypass_write_tag": "",
+    "bypass_state_tag": "",
+    "admin_pin_tag": "",
+    "alarms": {
+      "enabled": true,
+      "count": 50,
+      "bit_tag": "Program:MainProgram.Alarm",
+      "description_tag": "Program:MainProgram.AlarmDescription",
+      "banner": {"x": 10, "y": 10, "width": 400, "height": 50}
+    },
+    "batch_report": {
+      "output_directory": "C:\\MachineReports",
+      "trigger_tag": "",
+      "rows": [
+        {"label": "Total Inspected",                "tag": ""},
+        {"label": "Total Passed",                   "tag": ""},
+        {"label": "Total Defects",                  "tag": ""},
+        {"label": "PIBA Insertion Defects",         "tag": ""},
+        {"label": "Damaged Fins Defects",           "tag": ""},
+        {"label": "Improper Straw Position Defects","tag": ""},
+        {"label": "Reject Rate (%)",
+         "formula": "round(defects / inspected * 100, 2) if inspected else 0",
+         "vars":    {"defects": "", "inspected": ""},
+         "format":  ".2f"},
+        {"label": "Batch ID",                       "tag": ""},
+        {"label": "Product Code",                   "tag": ""},
+        {"label": "Operator Notes",                 "static": ""}
+      ]
+    },
     "theme": {
       "background": "#1a1a2e",
       "accent":     "#00bcd4",
@@ -83,8 +112,9 @@
     }
   },
   "photos": {
-    "watch_directory": "C:\\FTPRoot",
+    "watch_directory": "C:\\MachinePhotos",
     "max_photos_displayed": 200,
+    "photo_export_limit": 1000,
     "filename_pattern": "(?P<camera>[A-Za-z0-9]+)_(?P<date>\\d{8})_(?P<time>\\d{6})_(?P<part>[^.]+)"
   }
 }

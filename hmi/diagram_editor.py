@@ -39,7 +39,7 @@ from PyQt5.QtGui import (
     QBrush, QColor, QDrag, QFont, QFontMetrics, QPainter, QPen, QPixmap,
 )
 from PyQt5.QtWidgets import (
-    QColorDialog, QDialog, QFileDialog, QFormLayout, QFrame,
+    QApplication, QCheckBox, QColorDialog, QDialog, QFileDialog, QFormLayout, QFrame,
     QHBoxLayout, QLabel, QLineEdit, QMessageBox, QPushButton,
     QScrollArea, QSizePolicy, QSpinBox, QSplitter, QVBoxLayout, QWidget,
 )
@@ -49,12 +49,16 @@ logger = logging.getLogger("hmi.diagram_editor")
 # ─────────────────────────────────────────────────────────────────────────────
 # Constants
 # ─────────────────────────────────────────────────────────────────────────────
-ITEM_INDICATOR  = "indicator"
-ITEM_BUTTON     = "button"
-ITEM_TEXT_LABEL = "text_label"
-ITEM_NUMERIC    = "numeric_display"
-ITEM_MULTISTATE = "multistate_indicator"
-PALETTE_MIME    = "application/x-diagram-palette"
+ITEM_INDICATOR      = "indicator"
+ITEM_BUTTON         = "button"
+ITEM_TEXT_LABEL     = "text_label"
+ITEM_NUMERIC        = "numeric_display"
+ITEM_MULTISTATE     = "multistate_indicator"
+ITEM_NUMERIC_INPUT  = "numeric_input"
+ITEM_STRING_DISPLAY = "string_display"
+ITEM_STRING_INPUT   = "string_input"
+ITEM_ALARM_BANNER   = "alarm_banner"
+PALETTE_MIME        = "application/x-diagram-palette"
 
 # Editor-only "_" prefixed keys are stripped when writing to config.json
 _DEFAULT_INDICATOR: dict = {
@@ -107,6 +111,43 @@ _DEFAULT_MULTISTATE: dict = {
     ],
     "default_color": "#444444",
 }
+_DEFAULT_NUMERIC_INPUT: dict = {
+    "type": ITEM_NUMERIC_INPUT,
+    "write_tag": "",
+    "display_tag": "",
+    "label": "",
+    "x": 100, "y": 100,
+    "width": 140, "height": 52,
+    "font_size": 18,
+    "color": "#00bcd4",
+    "bg_color": "#0a0a1a",
+}
+_DEFAULT_STRING_DISPLAY: dict = {
+    "type": ITEM_STRING_DISPLAY,
+    "tag": "",
+    "label": "",
+    "x": 100, "y": 100,
+    "width": 200, "height": 52,
+    "font_size": 14,
+    "color": "#00e5ff",
+    "bg_color": "#0a0a1a",
+}
+_DEFAULT_ALARM_BANNER: dict = {
+    "type": ITEM_ALARM_BANNER,
+    "x": 10, "y": 10,
+    "width": 400, "height": 50,
+}
+_DEFAULT_STRING_INPUT: dict = {
+    "type": ITEM_STRING_INPUT,
+    "write_tag": "",
+    "display_tag": "",
+    "label": "",
+    "x": 100, "y": 100,
+    "width": 200, "height": 52,
+    "font_size": 14,
+    "color": "#00e5ff",
+    "bg_color": "#0a0a1a",
+}
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -128,7 +169,8 @@ class OverlayItem(QWidget):
         self.cfg = cfg
         self._selected = False
         self._drag_offset = QPoint()
-        self.setCursor(Qt.SizeAllCursor)
+        self._drag_ready = False   # True only after item was already selected on press
+        self.setCursor(Qt.ArrowCursor)
 
     def _get_scale(self) -> float:
         """Return the canvas display scale (original-image px → canvas px)."""
@@ -136,26 +178,58 @@ class OverlayItem(QWidget):
 
     def set_selected(self, val: bool) -> None:
         self._selected = val
+        self._update_cursor()
         self.update()
+
+    def _update_cursor(self) -> None:
+        """Reflect selection + lock state in the mouse cursor."""
+        if self.cfg.get("locked"):
+            self.setCursor(Qt.ForbiddenCursor)
+        elif self._selected:
+            self.setCursor(Qt.SizeAllCursor)
+        else:
+            self.setCursor(Qt.ArrowCursor)
 
     # ── mouse ──────────────────────────────────────────────────────────────
 
     def mousePressEvent(self, event) -> None:
         if event.button() == Qt.LeftButton:
-            self._drag_offset = event.pos()
+            # Capture state BEFORE emitting so a first click only selects.
+            was_selected = self._selected
             self.selected_signal.emit(self)
             self.raise_()
+            # Allow dragging only if:
+            #   • item was already selected before this click (not a first-click selection)
+            #   • item is still selected after the click (Ctrl-deselect must not drag)
+            #   • item is not locked
+            if was_selected and self._selected and not self.cfg.get("locked"):
+                self._drag_offset = event.pos()
+                self._drag_ready = True
+            else:
+                self._drag_ready = False
 
     def mouseMoveEvent(self, event) -> None:
         if not (event.buttons() & Qt.LeftButton):
+            return
+        if not self._drag_ready:
             return
         new_pos = self.mapToParent(event.pos() - self._drag_offset)
         parent = self.parentWidget()
         if parent:
             new_pos.setX(max(0, min(new_pos.x(), parent.width()  - self.width())))
             new_pos.setY(max(0, min(new_pos.y(), parent.height() - self.height())))
+        delta = new_pos - self.pos()
         self.move(new_pos)
         self._sync_pos_to_cfg()
+        # Move every other selected+unlocked overlay by the same pixel delta.
+        for other in getattr(parent, "_selection", set()):
+            if other is self or other.cfg.get("locked"):
+                continue
+            op = other.pos() + delta
+            op.setX(max(0, min(op.x(), parent.width()  - other.width())))
+            op.setY(max(0, min(op.y(), parent.height() - other.height())))
+            other.move(op)
+            other._sync_pos_to_cfg()
         self.moved_signal.emit(self)
 
     def mouseReleaseEvent(self, _event) -> None:
@@ -176,12 +250,14 @@ class OverlayItem(QWidget):
     def _paint_selection_border(self, painter: QPainter) -> None:
         if not self._selected:
             return
-        painter.setPen(QPen(QColor("#00bcd4"), 2, Qt.DashLine))
+        # Locked items get an orange border to distinguish them from movable items.
+        accent = "#ff9800" if self.cfg.get("locked") else "#00bcd4"
+        painter.setPen(QPen(QColor(accent), 2, Qt.DashLine))
         painter.setBrush(Qt.NoBrush)
         painter.drawRect(1, 1, self.width() - 2, self.height() - 2)
         h = self._HANDLE
         painter.setPen(Qt.NoPen)
-        painter.setBrush(QBrush(QColor("#00bcd4")))
+        painter.setBrush(QBrush(QColor(accent)))
         for cx, cy in [
             (0, 0), (self.width() - h, 0),
             (0, self.height() - h), (self.width() - h, self.height() - h),
@@ -262,6 +338,40 @@ class ButtonOverlay(OverlayItem):
         painter.setFont(f)
         painter.setPen(QColor(self.cfg.get("text_color", "#ffffff")))
         painter.drawText(self.rect(), Qt.AlignCenter, self.cfg.get("label", "Button"))
+        self._paint_selection_border(painter)
+
+
+class AlarmBannerOverlay(OverlayItem):
+    """Draggable rectangle representing the alarm banner position."""
+
+    def __init__(self, cfg: dict, parent: QWidget):
+        super().__init__(cfg, parent)
+        self._refresh_geometry()
+
+    def _sync_pos_to_cfg(self) -> None:
+        scale = self._get_scale()
+        self.cfg["x"] = round(self.x() / scale)
+        self.cfg["y"] = round(self.y() / scale)
+
+    def _refresh_geometry(self) -> None:
+        scale = self._get_scale()
+        self.resize(round(self.cfg.get("width", 400) * scale),
+                    round(self.cfg.get("height", 50) * scale))
+        self.move(round(self.cfg.get("x", 10) * scale),
+                  round(self.cfg.get("y", 10) * scale))
+
+    def paintEvent(self, _event) -> None:
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.Antialiasing)
+        painter.setBrush(QBrush(QColor("#1a0000")))
+        painter.setPen(QPen(QColor("#ef5350"), 3))
+        painter.drawRoundedRect(2, 2, self.width() - 4, self.height() - 4, 4, 4)
+        f = QFont()
+        f.setPointSize(max(7, round(10 * self._get_scale())))
+        f.setBold(True)
+        painter.setFont(f)
+        painter.setPen(QColor("#ffcdd2"))
+        painter.drawText(self.rect(), Qt.AlignCenter, "⚠  ALARM BANNER")
         self._paint_selection_border(painter)
 
 
@@ -431,6 +541,199 @@ class MultiStateOverlay(OverlayItem):
         self._paint_selection_border(painter)
 
 
+class NumericInputOverlay(OverlayItem):
+    """Write-capable display box for a DINT tag — shows pencil indicator in editor."""
+    _PAD = 5
+
+    def __init__(self, cfg: dict, parent: QWidget):
+        super().__init__(cfg, parent)
+        self._refresh_geometry()
+
+    def _sync_pos_to_cfg(self) -> None:
+        scale = self._get_scale()
+        self.cfg["x"] = round(self.x() / scale)
+        self.cfg["y"] = round(self.y() / scale)
+
+    def _refresh_geometry(self) -> None:
+        scale = self._get_scale()
+        self.resize(round(self.cfg.get("width",  140) * scale),
+                    round(self.cfg.get("height",  52) * scale))
+        self.move(round(self.cfg.get("x", 0) * scale),
+                  round(self.cfg.get("y", 0) * scale))
+
+    def paintEvent(self, _event) -> None:
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.Antialiasing)
+        scale = self._get_scale()
+        fg = QColor(self.cfg.get("color", "#00bcd4"))
+        bg = QColor(self.cfg.get("bg_color", "#0a0a1a"))
+        w, h = self.width(), self.height()
+
+        painter.setBrush(QBrush(bg))
+        painter.setPen(QPen(fg, 1))
+        painter.drawRoundedRect(1, 1, w - 2, h - 2, 4, 4)
+
+        base_fs = self.cfg.get("font_size", 18)
+        scaled_fs = max(6, round(base_fs * scale))
+        label = self.cfg.get("label", "")
+        val_rect = QRect(self._PAD, 0, w - self._PAD * 2, h)
+
+        if label:
+            lf = QFont()
+            lf.setPointSize(max(6, round(max(7, base_fs - 7) * scale)))
+            painter.setFont(lf)
+            label_h = painter.fontMetrics().height() + 2
+            painter.setPen(fg.lighter(150))
+            painter.drawText(QRect(self._PAD, 3, w - self._PAD * 2, label_h),
+                             Qt.AlignLeft | Qt.AlignTop, label)
+            val_rect = QRect(self._PAD, 3 + label_h, w - self._PAD * 2, h - label_h - 6)
+
+        vf = QFont()
+        vf.setPointSize(scaled_fs)
+        vf.setBold(True)
+        painter.setFont(vf)
+        painter.setPen(fg)
+        painter.drawText(val_rect, Qt.AlignCenter, "—")
+
+        # Pencil indicator (top-right corner)
+        pf = QFont()
+        pf.setPointSize(max(6, round(8 * scale)))
+        painter.setFont(pf)
+        painter.setPen(fg.lighter(130))
+        painter.drawText(QRect(w - round(16 * scale), 2, round(14 * scale), round(14 * scale)),
+                         Qt.AlignRight | Qt.AlignTop, "✎")
+
+        self._paint_selection_border(painter)
+
+
+class StringDisplayOverlay(OverlayItem):
+    """Read-only display box for a STRING tag."""
+    _PAD = 5
+
+    def __init__(self, cfg: dict, parent: QWidget):
+        super().__init__(cfg, parent)
+        self._refresh_geometry()
+
+    def _sync_pos_to_cfg(self) -> None:
+        scale = self._get_scale()
+        self.cfg["x"] = round(self.x() / scale)
+        self.cfg["y"] = round(self.y() / scale)
+
+    def _refresh_geometry(self) -> None:
+        scale = self._get_scale()
+        self.resize(round(self.cfg.get("width",  200) * scale),
+                    round(self.cfg.get("height",  52) * scale))
+        self.move(round(self.cfg.get("x", 0) * scale),
+                  round(self.cfg.get("y", 0) * scale))
+
+    def paintEvent(self, _event) -> None:
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.Antialiasing)
+        scale = self._get_scale()
+        fg = QColor(self.cfg.get("color", "#00e5ff"))
+        bg = QColor(self.cfg.get("bg_color", "#0a0a1a"))
+        w, h = self.width(), self.height()
+
+        painter.setBrush(QBrush(bg))
+        painter.setPen(QPen(fg, 1))
+        painter.drawRoundedRect(1, 1, w - 2, h - 2, 4, 4)
+
+        base_fs = self.cfg.get("font_size", 14)
+        scaled_fs = max(6, round(base_fs * scale))
+        label = self.cfg.get("label", "")
+        val_rect = QRect(self._PAD, 0, w - self._PAD * 2, h)
+
+        if label:
+            lf = QFont()
+            lf.setPointSize(max(6, round(max(7, base_fs - 4) * scale)))
+            painter.setFont(lf)
+            label_h = painter.fontMetrics().height() + 2
+            painter.setPen(fg.lighter(150))
+            painter.drawText(QRect(self._PAD, 3, w - self._PAD * 2, label_h),
+                             Qt.AlignLeft | Qt.AlignTop, label)
+            val_rect = QRect(self._PAD, 3 + label_h, w - self._PAD * 2, h - label_h - 6)
+
+        vf = QFont()
+        vf.setPointSize(scaled_fs)
+        painter.setFont(vf)
+        painter.setPen(fg)
+        painter.drawText(val_rect, Qt.AlignCenter, "—")
+
+        # "ABC" type indicator (top-right corner)
+        pf = QFont()
+        pf.setPointSize(max(6, round(7 * scale)))
+        painter.setFont(pf)
+        painter.setPen(fg.lighter(130))
+        painter.drawText(QRect(w - round(22 * scale), 2, round(20 * scale), round(12 * scale)),
+                         Qt.AlignRight | Qt.AlignTop, "ABC")
+
+        self._paint_selection_border(painter)
+
+
+class StringInputOverlay(OverlayItem):
+    """Write-capable display box for a STRING tag — shows pencil indicator in editor."""
+    _PAD = 5
+
+    def __init__(self, cfg: dict, parent: QWidget):
+        super().__init__(cfg, parent)
+        self._refresh_geometry()
+
+    def _sync_pos_to_cfg(self) -> None:
+        scale = self._get_scale()
+        self.cfg["x"] = round(self.x() / scale)
+        self.cfg["y"] = round(self.y() / scale)
+
+    def _refresh_geometry(self) -> None:
+        scale = self._get_scale()
+        self.resize(round(self.cfg.get("width",  200) * scale),
+                    round(self.cfg.get("height",  52) * scale))
+        self.move(round(self.cfg.get("x", 0) * scale),
+                  round(self.cfg.get("y", 0) * scale))
+
+    def paintEvent(self, _event) -> None:
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.Antialiasing)
+        scale = self._get_scale()
+        fg = QColor(self.cfg.get("color", "#00e5ff"))
+        bg = QColor(self.cfg.get("bg_color", "#0a0a1a"))
+        w, h = self.width(), self.height()
+
+        painter.setBrush(QBrush(bg))
+        painter.setPen(QPen(fg, 1))
+        painter.drawRoundedRect(1, 1, w - 2, h - 2, 4, 4)
+
+        base_fs = self.cfg.get("font_size", 14)
+        scaled_fs = max(6, round(base_fs * scale))
+        label = self.cfg.get("label", "")
+        val_rect = QRect(self._PAD, 0, w - self._PAD * 2, h)
+
+        if label:
+            lf = QFont()
+            lf.setPointSize(max(6, round(max(7, base_fs - 4) * scale)))
+            painter.setFont(lf)
+            label_h = painter.fontMetrics().height() + 2
+            painter.setPen(fg.lighter(150))
+            painter.drawText(QRect(self._PAD, 3, w - self._PAD * 2, label_h),
+                             Qt.AlignLeft | Qt.AlignTop, label)
+            val_rect = QRect(self._PAD, 3 + label_h, w - self._PAD * 2, h - label_h - 6)
+
+        vf = QFont()
+        vf.setPointSize(scaled_fs)
+        painter.setFont(vf)
+        painter.setPen(fg)
+        painter.drawText(val_rect, Qt.AlignCenter, "—")
+
+        # "ABC" type indicator (top-right corner)
+        pf = QFont()
+        pf.setPointSize(max(6, round(7 * scale)))
+        painter.setFont(pf)
+        painter.setPen(fg.lighter(130))
+        painter.drawText(QRect(w - round(36 * scale), 2, round(34 * scale), round(12 * scale)),
+                         Qt.AlignRight | Qt.AlignTop, "ABC ✎")
+
+        self._paint_selection_border(painter)
+
+
 # ─────────────────────────────────────────────────────────────────────────────
 # Palette
 # ─────────────────────────────────────────────────────────────────────────────
@@ -490,6 +793,44 @@ class _PaletteIcon(QWidget):
             p.setBrush(Qt.NoBrush)
             p.setPen(QPen(QColor(200, 200, 200, 180), 1))
             p.drawEllipse(w // 2 - r, h // 2 - r, r * 2, r * 2)
+        elif self._type == ITEM_NUMERIC_INPUT:
+            p.setBrush(QBrush(QColor("#0a0a1a")))
+            p.setPen(QPen(QColor("#00bcd4"), 1))
+            p.drawRoundedRect(4, h // 4, w - 8, h // 2, 3, 3)
+            p.setPen(QColor("#00bcd4"))
+            f = QFont()
+            f.setPointSize(9)
+            f.setBold(True)
+            p.setFont(f)
+            p.drawText(QRect(4, h // 4, w - 14, h // 2), Qt.AlignCenter, "123")
+            f2 = QFont()
+            f2.setPointSize(7)
+            p.setFont(f2)
+            p.drawText(QRect(w - 14, h // 4 + 2, 12, 12), Qt.AlignRight | Qt.AlignTop, "✎")
+        elif self._type == ITEM_STRING_DISPLAY:
+            p.setBrush(QBrush(QColor("#0a0a1a")))
+            p.setPen(QPen(QColor("#00e5ff"), 1))
+            p.drawRoundedRect(4, h // 4, w - 8, h // 2, 3, 3)
+            p.setPen(QColor("#00e5ff"))
+            f = QFont()
+            f.setPointSize(9)
+            f.setBold(True)
+            p.setFont(f)
+            p.drawText(QRect(4, h // 4, w - 8, h // 2), Qt.AlignCenter, "ABC")
+        elif self._type == ITEM_STRING_INPUT:
+            p.setBrush(QBrush(QColor("#0a0a1a")))
+            p.setPen(QPen(QColor("#00e5ff"), 1))
+            p.drawRoundedRect(4, h // 4, w - 8, h // 2, 3, 3)
+            p.setPen(QColor("#00e5ff"))
+            f = QFont()
+            f.setPointSize(9)
+            f.setBold(True)
+            p.setFont(f)
+            p.drawText(QRect(4, h // 4, w - 14, h // 2), Qt.AlignCenter, "ABC")
+            f2 = QFont()
+            f2.setPointSize(7)
+            p.setFont(f2)
+            p.drawText(QRect(w - 14, h // 4 + 2, 12, 12), Qt.AlignRight | Qt.AlignTop, "✎")
 
 
 class PaletteItemWidget(QFrame):
@@ -552,11 +893,13 @@ class EditorCanvas(QWidget):
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setAcceptDrops(True)
+        self.setFocusPolicy(Qt.StrongFocus)
         self._bg_pixmap: Optional[QPixmap] = None
         self._display_pixmap: Optional[QPixmap] = None   # scaled for display
         self._scale: float = 1.0
         self._overlays: List[OverlayItem] = []
-        self._selected: Optional[OverlayItem] = None
+        self._selected: Optional[OverlayItem] = None   # focus item (single, for properties)
+        self._selection: set = set()                   # all currently selected overlays
         self.setMinimumSize(400, 300)
 
     # ── image ──────────────────────────────────────────────────────────────
@@ -641,8 +984,12 @@ class EditorCanvas(QWidget):
     def remove_overlay(self, overlay: OverlayItem) -> None:
         if overlay in self._overlays:
             self._overlays.remove(overlay)
+        self._selection.discard(overlay)
         if self._selected is overlay:
-            self._selected = None
+            self._selected = next(iter(self._selection), None)
+        if len(self._selection) == 1:
+            self.item_selected.emit(self._selected)
+        else:
             self.item_selected.emit(None)
         overlay.hide()
         overlay.deleteLater()
@@ -653,23 +1000,53 @@ class EditorCanvas(QWidget):
             ov.hide()
             ov.deleteLater()
         self._overlays.clear()
+        self._selection.clear()
         self._selected = None
         self.item_selected.emit(None)
 
     def get_overlays(self) -> List[OverlayItem]:
         return list(self._overlays)
 
-    def _select(self, overlay: OverlayItem) -> None:
-        if self._selected and self._selected is not overlay:
-            self._selected.set_selected(False)
-        self._selected = overlay
-        overlay.set_selected(True)
-        self.item_selected.emit(overlay)
+    def _select(self, overlay: OverlayItem, force_single: bool = False) -> None:
+        """Select an overlay, supporting Ctrl+click multi-select.
+
+        *force_single* bypasses the Ctrl check (used when creating new items).
+        """
+        ctrl = (not force_single) and bool(
+            QApplication.keyboardModifiers() & Qt.ControlModifier
+        )
+        if ctrl:
+            if overlay in self._selection:
+                # Ctrl-click on selected item → deselect it
+                self._selection.discard(overlay)
+                overlay.set_selected(False)
+                self._selected = next(iter(self._selection), None)
+            else:
+                # Ctrl-click on unselected item → add to selection
+                self._selection.add(overlay)
+                overlay.set_selected(True)
+                self._selected = overlay
+        else:
+            # Regular click → replace selection with just this item
+            for ov in self._selection:
+                if ov is not overlay:
+                    ov.set_selected(False)
+            self._selection = {overlay}
+            self._selected = overlay
+            overlay.set_selected(True)
+
+        # Emit single overlay for properties panel only when exactly one is selected
+        if len(self._selection) == 1:
+            self.item_selected.emit(self._selected)
+        else:
+            self.item_selected.emit(None)
+        self.setFocus()
 
     def deselect_all(self) -> None:
-        if self._selected:
-            self._selected.set_selected(False)
-            self._selected = None
+        for ov in self._selection:
+            ov.set_selected(False)
+        self._selection.clear()
+        self._selected = None
         self.item_selected.emit(None)
 
     # ── drag-and-drop from palette ─────────────────────────────────────────
@@ -715,15 +1092,62 @@ class EditorCanvas(QWidget):
             cfg["x"] = round((x - cfg["width"]  * s / 2) / s)
             cfg["y"] = round((y - cfg["height"] * s / 2) / s)
             overlay = NumericDisplayOverlay(cfg, self)
+        elif item_type == ITEM_NUMERIC_INPUT:
+            cfg = copy.deepcopy(_DEFAULT_NUMERIC_INPUT)
+            cfg["x"] = round((x - cfg["width"]  * s / 2) / s)
+            cfg["y"] = round((y - cfg["height"] * s / 2) / s)
+            overlay = NumericInputOverlay(cfg, self)
+        elif item_type == ITEM_STRING_DISPLAY:
+            cfg = copy.deepcopy(_DEFAULT_STRING_DISPLAY)
+            cfg["x"] = round((x - cfg["width"]  * s / 2) / s)
+            cfg["y"] = round((y - cfg["height"] * s / 2) / s)
+            overlay = StringDisplayOverlay(cfg, self)
+        elif item_type == ITEM_STRING_INPUT:
+            cfg = copy.deepcopy(_DEFAULT_STRING_INPUT)
+            cfg["x"] = round((x - cfg["width"]  * s / 2) / s)
+            cfg["y"] = round((y - cfg["height"] * s / 2) / s)
+            overlay = StringInputOverlay(cfg, self)
+        elif item_type == ITEM_ALARM_BANNER:
+            # Only one alarm banner allowed — remove any existing one first
+            for existing in list(self._overlays):
+                if existing.cfg.get("type") == ITEM_ALARM_BANNER:
+                    self.remove_overlay(existing)
+            cfg = copy.deepcopy(_DEFAULT_ALARM_BANNER)
+            cfg["x"] = round((x - cfg["width"]  * s / 2) / s)
+            cfg["y"] = round((y - cfg["height"] * s / 2) / s)
+            overlay = AlarmBannerOverlay(cfg, self)
         else:
             return
         self.add_overlay(overlay)
-        self._select(overlay)
+        self._select(overlay, force_single=True)
 
-    # ── click on empty canvas → deselect ──────────────────────────────────
+    # ── click on empty canvas → deselect; keyboard → arrow-key nudge ──────
 
     def mousePressEvent(self, event) -> None:
         self.deselect_all()
+        self.setFocus()
+
+    def keyPressEvent(self, event) -> None:
+        key = event.key()
+        if key not in (Qt.Key_Left, Qt.Key_Right, Qt.Key_Up, Qt.Key_Down):
+            super().keyPressEvent(event)
+            return
+        step = 10 if event.modifiers() & Qt.ShiftModifier else 1
+        dx = (-step if key == Qt.Key_Left  else
+               step if key == Qt.Key_Right else 0)
+        dy = (-step if key == Qt.Key_Up    else
+               step if key == Qt.Key_Down  else 0)
+        moved = False
+        for ov in self._selection:
+            if ov.cfg.get("locked"):
+                continue
+            ov.cfg["x"] = ov.cfg.get("x", 0) + dx
+            ov.cfg["y"] = ov.cfg.get("y", 0) + dy
+            ov._refresh_geometry()
+            ov.update()
+            moved = True
+        if moved:
+            self.items_changed.emit()
 
     # ── paint ─────────────────────────────────────────────────────────────
 
@@ -825,6 +1249,7 @@ class PropertiesPanel(QWidget):
             self._row_int("x",        "X:",           cfg.get("x",    0))
             self._row_int("y",        "Y:",           cfg.get("y",    0))
             self._row_int("size",     "Size (px):",   cfg.get("size", 20))
+            self._row_bool("locked",  "Lock Position:", cfg.get("locked", False))
             self.convert_btn.show()
 
         elif t == ITEM_BUTTON:
@@ -839,6 +1264,8 @@ class PropertiesPanel(QWidget):
             self._row_color("color_on",   "Color ON:",    cfg.get("color_on",   "#00e676"))
             self._row_color("color_off",  "Color OFF:",   cfg.get("color_off",  "#b71c1c"))
             self._row_color("text_color", "Text Color:",  cfg.get("text_color", "#ffffff"))
+            self._row_bool("momentary",   "Momentary:",   cfg.get("momentary",  False))
+            self._row_bool("locked",      "Lock Position:", cfg.get("locked", False))
 
         elif t == ITEM_TEXT_LABEL:
             self._row_str("text",      "Text:",        cfg.get("text",  "Label"))
@@ -846,6 +1273,7 @@ class PropertiesPanel(QWidget):
             self._row_int("y",         "Y:",           cfg.get("y",    0))
             self._row_int("font_size", "Font Size:",   cfg.get("font_size", 12))
             self._row_color("color",   "Color:",       cfg.get("color", "#ffffff"))
+            self._row_bool("locked",   "Lock Position:", cfg.get("locked", False))
 
         elif t == ITEM_NUMERIC:
             self._row_str("tag",       "Tag:",         cfg.get("tag",   ""))
@@ -857,6 +1285,7 @@ class PropertiesPanel(QWidget):
             self._row_int("font_size", "Font Size:",   cfg.get("font_size", 18))
             self._row_color("color",   "Color:",       cfg.get("color",    "#00bcd4"))
             self._row_color("bg_color","Background:",  cfg.get("bg_color", "#0a0a1a"))
+            self._row_bool("locked",   "Lock Position:", cfg.get("locked", False))
 
         elif t == ITEM_MULTISTATE:
             self._row_str("tag",           "Tag (DINT):",   cfg.get("tag",  ""))
@@ -865,6 +1294,48 @@ class PropertiesPanel(QWidget):
             self._row_int("size",          "Size (px):",    cfg.get("size", 30))
             self._row_color("default_color","Default Color:",cfg.get("default_color","#444444"))
             self._row_states(cfg)
+            self._row_bool("locked",       "Lock Position:", cfg.get("locked", False))
+            self.convert_btn.hide()
+
+        elif t == ITEM_NUMERIC_INPUT:
+            self._row_str("write_tag",  "Write Tag:",   cfg.get("write_tag",  ""))
+            self._row_str("display_tag","Display Tag:",  cfg.get("display_tag",""))
+            self._row_str("label",      "Label:",        cfg.get("label", ""))
+            self._row_int("x",          "X:",            cfg.get("x",    0))
+            self._row_int("y",          "Y:",            cfg.get("y",    0))
+            self._row_int("width",      "Width:",        cfg.get("width",  140))
+            self._row_int("height",     "Height:",       cfg.get("height",  52))
+            self._row_int("font_size",  "Font Size:",    cfg.get("font_size", 18))
+            self._row_color("color",    "Color:",        cfg.get("color",    "#00bcd4"))
+            self._row_color("bg_color", "Background:",   cfg.get("bg_color", "#0a0a1a"))
+            self._row_bool("locked",    "Lock Position:", cfg.get("locked", False))
+            self.convert_btn.hide()
+
+        elif t == ITEM_STRING_DISPLAY:
+            self._row_str("tag",        "Tag:",          cfg.get("tag",  ""))
+            self._row_str("label",      "Label:",        cfg.get("label", ""))
+            self._row_int("x",          "X:",            cfg.get("x",    0))
+            self._row_int("y",          "Y:",            cfg.get("y",    0))
+            self._row_int("width",      "Width:",        cfg.get("width",  200))
+            self._row_int("height",     "Height:",       cfg.get("height",  52))
+            self._row_int("font_size",  "Font Size:",    cfg.get("font_size", 14))
+            self._row_color("color",    "Color:",        cfg.get("color",    "#00e5ff"))
+            self._row_color("bg_color", "Background:",   cfg.get("bg_color", "#0a0a1a"))
+            self._row_bool("locked",    "Lock Position:", cfg.get("locked", False))
+            self.convert_btn.hide()
+
+        elif t == ITEM_STRING_INPUT:
+            self._row_str("write_tag",  "Write Tag:",    cfg.get("write_tag",  ""))
+            self._row_str("display_tag","Display Tag:",  cfg.get("display_tag",""))
+            self._row_str("label",      "Label:",        cfg.get("label", ""))
+            self._row_int("x",          "X:",            cfg.get("x",    0))
+            self._row_int("y",          "Y:",            cfg.get("y",    0))
+            self._row_int("width",      "Width:",        cfg.get("width",  200))
+            self._row_int("height",     "Height:",       cfg.get("height",  52))
+            self._row_int("font_size",  "Font Size:",    cfg.get("font_size", 14))
+            self._row_color("color",    "Color:",        cfg.get("color",    "#00e5ff"))
+            self._row_color("bg_color", "Background:",   cfg.get("bg_color", "#0a0a1a"))
+            self._row_bool("locked",    "Lock Position:", cfg.get("locked", False))
             self.convert_btn.hide()
 
         else:
@@ -885,6 +1356,8 @@ class PropertiesPanel(QWidget):
                     widget.setValue(int(val))
                 elif isinstance(widget, QLineEdit):
                     widget.setText(str(val))
+                elif isinstance(widget, QCheckBox):
+                    widget.setChecked(bool(val))
         finally:
             self._blocking = False
 
@@ -901,6 +1374,13 @@ class PropertiesPanel(QWidget):
         for _ in range(count):
             self._form.removeRow(0)
         self._widgets.clear()
+
+    def _row_bool(self, key: str, label: str, value: bool) -> None:
+        w = QCheckBox()
+        w.setChecked(bool(value))
+        w.toggled.connect(lambda v, k=key: self._on_bool(k, v))
+        self._form.addRow(label, w)
+        self._widgets[key] = w
 
     def _row_str(self, key: str, label: str, value: str) -> None:
         w = QLineEdit(str(value))
@@ -1042,6 +1522,13 @@ class PropertiesPanel(QWidget):
         self._form.addRow(outer)
 
     # ── change handlers ────────────────────────────────────────────────────
+
+    def _on_bool(self, key: str, value: bool) -> None:
+        if self._overlay and not self._blocking:
+            self._overlay.cfg[key] = value
+            self._overlay._update_cursor()
+            self._overlay.update()
+            self.properties_changed.emit()
 
     def _on_str(self, key: str, value: str) -> None:
         if self._overlay and not self._blocking:
@@ -1224,6 +1711,15 @@ class DiagramEditorDialog(QDialog):
         self._enable_btn.toggled.connect(self._on_enable_toggled)
         lay.addWidget(self._enable_btn)
 
+        settings_btn = btn("Settings…", self._open_settings,
+                           "Edit general HMI settings (photo export limit, etc.)")
+        settings_btn.setStyleSheet(
+            "QPushButton { background: #1a237e; color: #c5cae9;"
+            " border-radius: 4px; padding: 4px 12px; }"
+            "QPushButton:hover { background: #283593; }"
+        )
+        lay.addWidget(settings_btn)
+
         load_backup_btn = btn("Load Backup…", self._load_backup,
                               "Restore config.json from a previous backup")
         load_backup_btn.setStyleSheet(
@@ -1258,11 +1754,15 @@ class DiagramEditorDialog(QDialog):
         lay.addWidget(title)
 
         for itype, label in [
-            (ITEM_INDICATOR,  "Indicator"),
-            (ITEM_MULTISTATE, "Multi-State"),
-            (ITEM_BUTTON,     "Button"),
-            (ITEM_TEXT_LABEL, "Text"),
-            (ITEM_NUMERIC,    "Numeric"),
+            (ITEM_INDICATOR,     "Indicator"),
+            (ITEM_MULTISTATE,    "Multi-State"),
+            (ITEM_BUTTON,        "Button"),
+            (ITEM_TEXT_LABEL,    "Text"),
+            (ITEM_NUMERIC,       "Numeric Display"),
+            (ITEM_NUMERIC_INPUT, "Numeric Input"),
+            (ITEM_STRING_DISPLAY,"String Display"),
+            (ITEM_STRING_INPUT,  "String Input"),
+            (ITEM_ALARM_BANNER,  "Alarm Banner"),
         ]:
             lay.addWidget(PaletteItemWidget(itype, label))
         lay.addStretch()
@@ -1320,6 +1820,27 @@ class DiagramEditorDialog(QDialog):
             c["type"] = ITEM_MULTISTATE
             self._canvas.add_overlay(MultiStateOverlay(c, self._canvas))
 
+        for ni in diagram.get("numeric_inputs", []):
+            c = copy.deepcopy(ni)
+            c["type"] = ITEM_NUMERIC_INPUT
+            self._canvas.add_overlay(NumericInputOverlay(c, self._canvas))
+
+        for sd in diagram.get("string_displays", []):
+            c = copy.deepcopy(sd)
+            c["type"] = ITEM_STRING_DISPLAY
+            self._canvas.add_overlay(StringDisplayOverlay(c, self._canvas))
+
+        for si in diagram.get("string_inputs", []):
+            c = copy.deepcopy(si)
+            c["type"] = ITEM_STRING_INPUT
+            self._canvas.add_overlay(StringInputOverlay(c, self._canvas))
+
+        alarm_banner = cfg.get("hmi", {}).get("alarms", {}).get("banner")
+        if alarm_banner:
+            c = dict(alarm_banner)
+            c["type"] = ITEM_ALARM_BANNER
+            self._canvas.add_overlay(AlarmBannerOverlay(c, self._canvas))
+
         self._dirty_lbl.setText("")
 
     def _write_backup(self) -> None:
@@ -1355,6 +1876,8 @@ class DiagramEditorDialog(QDialog):
 
         indicators, buttons, text_labels, numeric_displays, multistate_indicators = \
             [], [], [], [], []
+        numeric_inputs, string_displays, string_inputs = [], [], []
+        alarm_banner_cfg = None
         for ov in self._canvas.get_overlays():
             # Strip editor-only "_" keys and the "type" sentinel before saving
             c = {k: v for k, v in ov.cfg.items()
@@ -1370,12 +1893,27 @@ class DiagramEditorDialog(QDialog):
                 numeric_displays.append(c)
             elif t == ITEM_MULTISTATE:
                 multistate_indicators.append(c)
+            elif t == ITEM_NUMERIC_INPUT:
+                numeric_inputs.append(c)
+            elif t == ITEM_STRING_DISPLAY:
+                string_displays.append(c)
+            elif t == ITEM_STRING_INPUT:
+                string_inputs.append(c)
+            elif t == ITEM_ALARM_BANNER:
+                alarm_banner_cfg = c
 
         d["indicators"]            = indicators
         d["buttons"]               = buttons
         d["text_labels"]           = text_labels
         d["numeric_displays"]      = numeric_displays
         d["multistate_indicators"] = multistate_indicators
+        d["numeric_inputs"]        = numeric_inputs
+        d["string_displays"]       = string_displays
+        d["string_inputs"]         = string_inputs
+
+        # Alarm banner position lives in hmi.alarms.banner (not the diagram arrays)
+        if alarm_banner_cfg is not None:
+            on_disk.setdefault("hmi", {}).setdefault("alarms", {})["banner"] = alarm_banner_cfg
 
         try:
             with open(self._config_path, "w", encoding="utf-8") as f:
@@ -1393,6 +1931,85 @@ class DiagramEditorDialog(QDialog):
         except Exception as exc:
             QMessageBox.critical(self, "Save Error",
                                  f"Could not write config.json:\n{exc}")
+
+    def _open_settings(self) -> None:
+        """Open a small dialog for editing general config settings."""
+        try:
+            with open(self._config_path, "r", encoding="utf-8") as f:
+                cfg = json.load(f)
+        except Exception as exc:
+            QMessageBox.warning(self, "Load Error", f"Could not read config.json:\n{exc}")
+            return
+
+        current_limit = cfg.get("photos", {}).get("photo_export_limit", 1000)
+
+        dlg = QDialog(self)
+        dlg.setWindowTitle("HMI Settings")
+        dlg.setWindowFlags(dlg.windowFlags() & ~Qt.WindowContextHelpButtonHint)
+        dlg.setMinimumWidth(320)
+        layout = QVBoxLayout(dlg)
+        layout.setSpacing(12)
+        layout.setContentsMargins(16, 16, 16, 16)
+
+        form = QFormLayout()
+        form.setSpacing(8)
+
+        spin = QSpinBox()
+        spin.setRange(1, 100000)
+        spin.setValue(current_limit)
+        spin.setSuffix("  photos")
+        spin.setToolTip(
+            "Maximum number of photos included in a single export.\n"
+            "CSVs are always exported in full regardless of this limit.\n"
+            "Increase this value to export more photos at once."
+        )
+        form.addRow("Photo export limit:", spin)
+        layout.addLayout(form)
+
+        note = QLabel(
+            "Changes take effect immediately when the\n"
+            "Export dialog is next opened."
+        )
+        note.setStyleSheet("color: #888; font-size: 10px;")
+        layout.addWidget(note)
+
+        btn_row = QHBoxLayout()
+        btn_row.addStretch()
+        ok_btn = QPushButton("Save")
+        ok_btn.setDefault(True)
+        cancel_btn = QPushButton("Cancel")
+        ok_btn.clicked.connect(dlg.accept)
+        cancel_btn.clicked.connect(dlg.reject)
+        btn_row.addWidget(ok_btn)
+        btn_row.addWidget(cancel_btn)
+        layout.addLayout(btn_row)
+
+        if dlg.exec_() != QDialog.Accepted:
+            return
+
+        new_limit = spin.value()
+        if new_limit == current_limit:
+            return
+
+        try:
+            with open(self._config_path, "r", encoding="utf-8") as f:
+                on_disk = json.load(f)
+        except Exception as exc:
+            QMessageBox.critical(self, "Save Error", f"Could not read config.json:\n{exc}")
+            return
+
+        self._write_backup()
+        on_disk.setdefault("photos", {})["photo_export_limit"] = new_limit
+        try:
+            with open(self._config_path, "w", encoding="utf-8") as f:
+                json.dump(on_disk, f, indent=2)
+            QMessageBox.information(
+                self, "Saved",
+                f"Photo export limit updated to {new_limit}.\n"
+                "Restart the HMI to apply."
+            )
+        except Exception as exc:
+            QMessageBox.critical(self, "Save Error", f"Could not write config.json:\n{exc}")
 
     # ── helpers ────────────────────────────────────────────────────────────
 

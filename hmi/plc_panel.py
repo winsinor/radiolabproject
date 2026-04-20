@@ -37,7 +37,7 @@ from PyQt5.QtWidgets import (
 logger = logging.getLogger("hmi.plc_panel")
 
 # Icon size for bit indicators when image icons are used
-ICON_SIZE = 24
+ICON_SIZE = 16
 
 
 class PLCPanel(QWidget):
@@ -88,6 +88,10 @@ class PLCPanel(QWidget):
 
         outer.addLayout(columns)
 
+        # Expand horizontally to fill available width; vertically take only as
+        # much space as the content needs so the diagram view can use the rest.
+        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Maximum)
+
     # ------------------------------------------------------------------
     # Group builders
     # ------------------------------------------------------------------
@@ -131,7 +135,7 @@ class PLCPanel(QWidget):
                 led.setFixedSize(ICON_SIZE, ICON_SIZE)
             else:
                 led.setObjectName("bit_off")
-                led.setFixedSize(20, 20)
+                led.setFixedSize(14, 14)
             self._bit_led[tag] = led
 
             name_label = QLabel(label)
@@ -141,13 +145,13 @@ class PLCPanel(QWidget):
 
             val_label = QLabel("OFF")
             val_label.setObjectName("value_label")
-            val_label.setFixedWidth(38)
+            val_label.setFixedWidth(26)
             val_label.setAlignment(Qt.AlignCenter)
             self._bit_val[tag] = val_label
 
             toggle_btn = QPushButton("Toggle")
             toggle_btn.setObjectName("toggle_btn_off")
-            toggle_btn.setFixedWidth(60)
+            toggle_btn.setFixedWidth(40)
             toggle_btn.clicked.connect(lambda checked, t=tag: self._toggle_bit(t))
             self._bit_toggle[tag] = toggle_btn
 
@@ -179,20 +183,20 @@ class PLCPanel(QWidget):
 
             lcd = QLCDNumber(8)
             lcd.setSegmentStyle(QLCDNumber.Flat)
-            lcd.setFixedHeight(30)
-            lcd.setMinimumWidth(80)
+            lcd.setFixedHeight(22)
+            lcd.setMinimumWidth(54)
             lcd.display(0)
             self._dint_lcd[tag] = lcd
 
             spin = QSpinBox()
             spin.setRange(-2_147_483_648, 2_147_483_647)
-            spin.setFixedWidth(90)
+            spin.setFixedWidth(60)
             spin.setToolTip("Enter value to write")
             self._dint_spin[tag] = spin
 
             write_btn = QPushButton("Write")
             write_btn.setObjectName("write_btn")
-            write_btn.setFixedWidth(72)
+            write_btn.setFixedWidth(48)
             write_btn.clicked.connect(lambda checked, t=tag: self._write_dint(t))
 
             row.addWidget(name_label, 1)
@@ -235,7 +239,7 @@ class PLCPanel(QWidget):
 
             write_btn = QPushButton("Write")
             write_btn.setObjectName("write_btn")
-            write_btn.setFixedWidth(72)
+            write_btn.setFixedWidth(48)
             write_btn.clicked.connect(lambda checked, t=tag: self._write_string(t))
 
             row.addWidget(name_label, 1)
