@@ -2,8 +2,13 @@ import logging
 import os
 from logging.handlers import RotatingFileHandler
 
+# Absolute path to project root derived from this file's location (utils/)
+_PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
-def setup_logger(name: str = "hmi", log_dir: str = "logs") -> logging.Logger:
+
+def setup_logger(name: str = "hmi", log_dir: str = None) -> logging.Logger:
+    if log_dir is None:
+        log_dir = os.path.join(_PROJECT_ROOT, "logs")
     os.makedirs(log_dir, exist_ok=True)
     log_path = os.path.join(log_dir, f"{name}.log")
 

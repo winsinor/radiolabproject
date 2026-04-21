@@ -19,8 +19,15 @@ if exist "%~dp0.venv\Scripts\python.exe" (
 :retry
 echo Starting Machine HMI...
 %PYTHON% main.py
+set HMI_EXIT=%errorlevel%
 
-:: If the HMI exits unexpectedly, wait 5 seconds then restart
-echo HMI exited. Restarting in 5 seconds... (close this window to cancel)
+:: Exit code 2 = intentional "Exit to Desktop" — do not restart
+if "%HMI_EXIT%"=="2" (
+    echo HMI exited to desktop.
+    exit /b 0
+)
+
+:: Any other exit: wait 5 seconds then restart automatically
+echo HMI exited (code %HMI_EXIT%). Restarting in 5 seconds... (close this window to cancel)
 timeout /t 5
 goto retry

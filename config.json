@@ -38,6 +38,12 @@
     "bypass_write_tag": "",
     "bypass_state_tag": "",
     "admin_pin_tag": "",
+    "recipes": {
+      "enabled": true,
+      "base_tag": "Program:MainProgram.Recipes",
+      "loaded_tag": "Program:MainProgram.LoadedRecipe",
+      "count": 50
+    },
     "alarms": {
       "enabled": true,
       "count": 50,

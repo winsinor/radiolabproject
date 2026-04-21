@@ -15,15 +15,22 @@ Each entry in the rows config is one of three types:
 
   Static text (operator notes, headers, blank rows, etc.):
     {"label": "Notes", "static": ""}
+
+Batch numbers are tracked in batch_state.json at the project root and
+increment with each written report. The CSV filename includes "Part N".
 """
 
 import csv
+import json
 import logging
 import os
 from datetime import datetime
-from typing import Any, Dict, List, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 logger = logging.getLogger("hmi.batch_report")
+
+_PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+_BATCH_STATE_FILE = os.path.join(_PROJECT_ROOT, "batch_state.json")
 
 
 class BatchReportFormatter:
@@ -63,22 +70,66 @@ class BatchReportFormatter:
             out.append((label, str(val)))
         return out
 
-    def write(self, tag_values: Dict[str, Any]) -> str:
+    def write(
+        self,
+        tag_values: Dict[str, Any],
+        audit_entries=None,
+        author: str = "",
+    ) -> str:
         """Write a CSV batch report and return the file path."""
         os.makedirs(self._output_dir, exist_ok=True)
+        batch_num = self._next_batch_number()
         ts = datetime.now()
-        filename = f"batch_report_{ts.strftime('%Y-%m-%d_%H-%M-%S')}.csv"
+        filename = (
+            f"batch_report_Part{batch_num}_{ts.strftime('%Y-%m-%d_%H-%M-%S')}.csv"
+        )
         path = os.path.join(self._output_dir, filename)
 
         rows = self.generate_rows(tag_values)
         with open(path, "w", newline="", encoding="utf-8") as fh:
             w = csv.writer(fh)
-            w.writerow(["Batch Report"])
+            w.writerow(["Batch Report", f"Part {batch_num}"])
             w.writerow(["Generated", ts.strftime("%Y-%m-%d %H:%M:%S")])
+            if author:
+                w.writerow(["Ended by", author])
             w.writerow([])
             w.writerow(["Field", "Value"])
             w.writerows(rows)
 
+            if audit_entries:
+                w.writerow([])
+                w.writerow(["Audit Trail"])
+                w.writerow(["#", "Time", "User", "Action", "Field",
+                             "Old Value", "New Value"])
+                for e in audit_entries:
+                    w.writerow([
+                        e.index, e.timestamp, e.author, e.action,
+                        e.field, e.old_value, e.new_value,
+                    ])
+
         os.chmod(path, 0o444)
-        logger.info("Batch report written (read-only): %s", path)
+        logger.info("Batch report Part %d written (read-only): %s", batch_num, path)
         return path
+
+    # ------------------------------------------------------------------
+    # Internal
+    # ------------------------------------------------------------------
+
+    def _next_batch_number(self) -> int:
+        """Read and atomically increment the persistent batch counter."""
+        try:
+            if os.path.isfile(_BATCH_STATE_FILE):
+                with open(_BATCH_STATE_FILE, "r", encoding="utf-8") as f:
+                    state = json.load(f)
+                n = int(state.get("batch_number", 0)) + 1
+            else:
+                n = 1
+        except Exception:
+            logger.exception("Could not read batch_state.json — defaulting to 1")
+            n = 1
+        try:
+            with open(_BATCH_STATE_FILE, "w", encoding="utf-8") as f:
+                json.dump({"batch_number": n}, f)
+        except Exception:
+            logger.exception("Could not write batch_state.json")
+        return n
