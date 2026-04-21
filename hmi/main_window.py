@@ -83,8 +83,6 @@ class MainWindow(QMainWindow):
         self._alarm_str_base: str = self._alarm_cfg.get("description_tag", "")
         self._alarm_prev: Dict[int, bool] = {i: False for i in range(self._alarm_count)}
         self._alarm_active_since: Dict[int, datetime] = {}
-        self._alarm_popup = None
-        self._alarm_banner = None
 
         self._last_tag_values: Dict[str, Any] = {}
         self._popup = None
@@ -218,16 +216,7 @@ class MainWindow(QMainWindow):
 
         root_layout.addLayout(header)
 
-        # Alarm banner spans full window width between header and content.
-        # Placed in root_layout to avoid QSS background conflicts inside
-        # left_widget, where PLCPanel's opaque painting covered it.
         _diagram_enabled = bool(diagram_cfg and diagram_cfg.get("enabled", False))
-        if self._alarm_cfg.get("enabled") and not _diagram_enabled:
-            from hmi.alarm_system import AlarmBannerWidget
-            self._alarm_banner = AlarmBannerWidget(central)
-            self._alarm_banner.setFixedHeight(46)
-            root_layout.addWidget(self._alarm_banner)
-            self._alarm_banner.clicked.connect(self._open_alarm_dialog)
 
         # ── Main content ────────────────────────────────────────────────
         content_layout = QHBoxLayout()
@@ -250,10 +239,6 @@ class MainWindow(QMainWindow):
                     project_root=project_root,
                     parent=left_widget,
                 )
-                if self._diagram_view._alarm_banner is not None:
-                    self._diagram_view._alarm_banner.clicked.connect(
-                        self._open_alarm_dialog
-                    )
                 left_layout.addWidget(self._diagram_view, 1)
                 logger.info("DiagramView added to layout")
             except Exception as exc:
@@ -375,17 +360,6 @@ class MainWindow(QMainWindow):
                 self._alarm_active_since.pop(i, None)
             self._alarm_prev[i] = cur
 
-        events = self._build_alarm_events(tag_values)
-
-        banner = self._alarm_banner
-        if banner is None and self._diagram_view is not None:
-            banner = getattr(self._diagram_view, "_alarm_banner", None)
-        if banner is not None:
-            banner.update_alarms(events)
-
-        if self._alarm_popup is not None and self._alarm_popup.isVisible():
-            self._alarm_popup.refresh(events)
-
     def _build_alarm_events(self, tag_values: Dict[str, Any]):
         from hmi.alarm_system import AlarmEvent
         events = []
@@ -395,17 +369,6 @@ class MainWindow(QMainWindow):
             events.append(AlarmEvent(index=i, description=desc, activated_at=ts))
         events.sort(key=lambda e: e.activated_at, reverse=True)
         return events
-
-    def _open_alarm_dialog(self) -> None:
-        events = self._build_alarm_events(self._last_tag_values)
-        if self._alarm_popup is None or not self._alarm_popup.isVisible():
-            from hmi.alarm_system import AlarmDialog
-            self._alarm_popup = AlarmDialog(events, parent=self)
-            self._alarm_popup.setStyleSheet(self.styleSheet())
-        else:
-            self._alarm_popup.refresh(events)
-        self._alarm_popup.show()
-        self._alarm_popup.raise_()
 
     # ------------------------------------------------------------------
     # Photos

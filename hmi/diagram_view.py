@@ -366,16 +366,6 @@ class DiagramView(QWidget):
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
         self.setMinimumSize(1, 1)
 
-        # Alarm banner — initialize before _build_buttons() which calls _reposition_buttons()
-        self._alarm_banner = None
-        self._alarm_banner_cfg: dict = {}
-        _alarm_cfg = diagram_cfg.get("_alarm_cfg", {})
-        if _alarm_cfg.get("enabled"):
-            from hmi.alarm_system import AlarmBannerWidget
-            self._alarm_banner_cfg = _alarm_cfg.get("banner", {})
-            self._alarm_banner = AlarmBannerWidget(self)
-            self._alarm_banner.raise_()
-
         # Build button widgets (positioned by _reposition_buttons)
         self._build_buttons()
         self._build_input_buttons()
@@ -430,16 +420,6 @@ class DiagramView(QWidget):
             font.setPointSize(max(6, round(cfg.get("font_size", 13) * s)))
             font.setBold(bool(cfg.get("font_bold", False)))
             btn.setFont(font)
-        if self._alarm_banner is not None:
-            b = self._alarm_banner_cfg
-            self._alarm_banner.move(
-                round(b.get("x", 10) * s), round(b.get("y", 10) * s)
-            )
-            self._alarm_banner.resize(
-                round(b.get("width", 400) * s), round(b.get("height", 50) * s)
-            )
-            self._alarm_banner.raise_()
-
     def _apply_button_style(self, btn: QPushButton, cfg: dict, state: bool) -> None:
         color = cfg.get(
             "color_on" if state else "color_off",

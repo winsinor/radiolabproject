@@ -1,27 +1,23 @@
 """
-alarm_system.py — Alarm banner widget and alarm list dialog.
+alarm_system.py — Alarm list dialog.
 
-AlarmBannerWidget : clickable QWidget that shows alarm status (no animation).
-AlarmDialog       : non-modal table listing active alarms (index, description, time).
-AlarmEvent        : dataclass carrying one active alarm's data.
+AlarmDialog : non-modal table listing active alarms (index, description, time).
+AlarmEvent  : dataclass carrying one active alarm's data.
 """
 
 from dataclasses import dataclass
 from datetime import datetime
 from typing import List
 
-from PyQt5.QtCore import Qt, pyqtSignal
-from PyQt5.QtGui import QColor, QFont, QPainter, QPen
+from PyQt5.QtCore import Qt
 from PyQt5.QtWidgets import (
     QDialog,
     QHBoxLayout,
     QHeaderView,
-    QLabel,
     QPushButton,
     QTableWidget,
     QTableWidgetItem,
     QVBoxLayout,
-    QWidget,
 )
 
 
@@ -30,72 +26,6 @@ class AlarmEvent:
     index: int          # 0-based alarm index
     description: str    # read from PLC string tag
     activated_at: datetime  # when the bit first went True
-
-
-class AlarmBannerWidget(QWidget):
-    """Clickable banner showing alarm status. Always visible, no animation."""
-
-    clicked = pyqtSignal()
-
-    # Colors for each state
-    _COLORS_OK    = ("#0a1f0a", "#388e3c", "#a5d6a7")  # bg, border, text
-    _COLORS_ALARM = ("#3a0000", "#ef5350", "#ffcdd2")
-
-    def __init__(self, parent=None):
-        super().__init__(parent)
-        self._active = False
-
-        layout = QHBoxLayout(self)
-        layout.setContentsMargins(10, 4, 10, 4)
-
-        self._text = QLabel("✓  No Active Alarms")
-        f = QFont()
-        f.setBold(True)
-        f.setPointSize(10)
-        self._text.setFont(f)
-        # Transparent background so paintEvent background shows through
-        self._text.setStyleSheet("background-color: transparent; border: none;")
-        self._text.setStyleSheet(
-            f"color: {self._COLORS_OK[2]}; background-color: transparent; border: none;"
-        )
-        layout.addWidget(self._text)
-        self.setCursor(Qt.PointingHandCursor)
-
-    def update_alarms(self, events: List[AlarmEvent]) -> None:
-        self._active = bool(events)
-        if self._active:
-            n = len(events)
-            self._text.setText(
-                f"⚠   {n} ALARM{'S' if n != 1 else ''} ACTIVE — Click to view"
-            )
-            self._text.setStyleSheet(
-                f"color: {self._COLORS_ALARM[2]};"
-                " background-color: transparent; border: none;"
-            )
-        else:
-            self._text.setText("✓  No Active Alarms")
-            self._text.setStyleSheet(
-                f"color: {self._COLORS_OK[2]};"
-                " background-color: transparent; border: none;"
-            )
-        self.update()  # trigger repaint
-
-    def paintEvent(self, event) -> None:
-        """Draw background and border directly — avoids QSS inheritance conflicts."""
-        bg_hex, border_hex, _ = (
-            self._COLORS_ALARM if self._active else self._COLORS_OK
-        )
-        painter = QPainter(self)
-        painter.setRenderHint(QPainter.Antialiasing)
-        rect = self.rect().adjusted(2, 2, -2, -2)
-        painter.setBrush(QColor(bg_hex))
-        painter.setPen(QPen(QColor(border_hex), 3))
-        painter.drawRoundedRect(rect, 5, 5)
-
-    def mousePressEvent(self, event) -> None:
-        if event.button() == Qt.LeftButton:
-            self.clicked.emit()
-        super().mousePressEvent(event)
 
 
 class AlarmDialog(QDialog):
