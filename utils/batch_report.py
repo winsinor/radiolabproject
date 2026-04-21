@@ -116,6 +116,7 @@ class BatchReportFormatter:
     # ------------------------------------------------------------------
 
     def _next_batch_number(self) -> int:
+
         """Read and atomically increment the persistent batch counter."""
         try:
             if os.path.isfile(_BATCH_STATE_FILE):
@@ -133,3 +134,44 @@ class BatchReportFormatter:
         except Exception:
             logger.exception("Could not write batch_state.json")
         return n
+
+
+def write_session_report(
+    output_dir: str,
+    username: str,
+    login_time: datetime,
+    logout_time: datetime,
+    audit_entries,
+) -> str:
+    """Write a user-session CSV to output_dir and return the path.
+
+    The file is made read-only after writing so it cannot be altered.
+    Filename: session_<username>_<logout-timestamp>.csv
+    """
+    os.makedirs(output_dir, exist_ok=True)
+    safe_user = "".join(c for c in username if c.isalnum() or c in "-_") or "unknown"
+    filename = f"session_{safe_user}_{logout_time.strftime('%Y-%m-%d_%H-%M-%S')}.csv"
+    path = os.path.join(output_dir, filename)
+
+    with open(path, "w", newline="", encoding="utf-8") as fh:
+        w = csv.writer(fh)
+        w.writerow(["Session Report"])
+        w.writerow(["User",   username])
+        w.writerow(["Login",  login_time.strftime("%Y-%m-%d %H:%M:%S")])
+        w.writerow(["Logout", logout_time.strftime("%Y-%m-%d %H:%M:%S")])
+        w.writerow([])
+        if audit_entries:
+            w.writerow(["Audit Trail"])
+            w.writerow(["#", "Time", "User", "Action", "Field",
+                        "Old Value", "New Value"])
+            for e in audit_entries:
+                w.writerow([
+                    e.index, e.timestamp, e.author, e.action,
+                    e.field, e.old_value, e.new_value,
+                ])
+        else:
+            w.writerow(["No audit entries recorded."])
+
+    os.chmod(path, 0o444)
+    logger.info("Session report written (read-only): %s", path)
+    return path
