@@ -3,7 +3,8 @@ MainWindow — full-screen industrial HMI window.
 
 Layout (diagram disabled):
   ┌──────────────────────────────────────────────────────────────┐
-  │  [Title]   [● PLC Connected]   [PHOTOS] button  [EXPORT] btn │
+  │  [Title]  [● PLC]  [BYPASS]  [PHOTOS] [EXPORT] [EDIT DIAG]  │
+  │           [RECIPES]  [END BATCH]               [● username]  │
   │  ─────────────────────────────────────────────────────────── │
   │               PLCPanel (scrollable)                          │
   └──────────────────────────────────────────────────────────────┘
@@ -12,9 +13,6 @@ Layout (diagram enabled):
   Header bar — same as above
   DiagramView (background image + indicators + buttons)
   PLCPanel    (scrollable, below diagram)
-
-[PHOTOS] opens a PhotoPopup dialog (non-modal).
-[EXPORT] opens an ExportDialog to copy filtered files to a USB drive.
 """
 
 import logging
@@ -22,28 +20,30 @@ import os
 from datetime import datetime
 from typing import Any, Callable, Dict, List, Optional
 
-from PyQt5.QtCore import Qt
+from PyQt5.QtCore import QEvent, Qt, QTimer
 from PyQt5.QtWidgets import (
+    QApplication,
     QDialog,
     QHBoxLayout,
     QLabel,
     QMainWindow,
+    QMenu,
     QMessageBox,
     QPushButton,
-    QScrollArea,
-    QSizePolicy,
     QVBoxLayout,
     QWidget,
 )
 
 from hmi.camera_strip import CameraStrip
-
 from photos.photo_manager import PhotoManager
 from hmi.export_dialog import ExportDialog
 from hmi.photo_popup import PhotoPopup
 from hmi.plc_panel import PLCPanel
+from utils.user_manager import Role, User, UserManager
 
 logger = logging.getLogger("hmi.main_window")
+
+_BYPASS_PIN = "789789"
 
 
 class MainWindow(QMainWindow):
@@ -63,17 +63,20 @@ class MainWindow(QMainWindow):
         camera_status_tags: Optional[Dict[str, str]] = None,
         bypass_write_tag: str = "",
         bypass_state_tag: str = "",
-        pin_tag: str = "",
+        user_manager: Optional[UserManager] = None,
+        audit_logger=None,
         plc_client=None,
         batch_report_cfg: Optional[dict] = None,
         photo_export_limit: int = 1000,
         alarm_cfg: Optional[dict] = None,
+        recipes_cfg: Optional[dict] = None,
+        # Legacy param — kept for callers not yet updated, ignored internally
+        pin_tag: str = "",
     ):
         super().__init__()
         self._photo_manager = photo_manager
         self._photo_export_limit = photo_export_limit
 
-        # Alarm system state
         self._alarm_cfg = alarm_cfg or {}
         self._alarm_count: int = self._alarm_cfg.get("count", 50)
         self._alarm_bit_base: str = self._alarm_cfg.get("bit_tag", "")
@@ -82,9 +85,11 @@ class MainWindow(QMainWindow):
         self._alarm_active_since: Dict[int, datetime] = {}
         self._alarm_popup = None
         self._alarm_banner = None
+
         self._last_tag_values: Dict[str, Any] = {}
-        self._popup: Optional[PhotoPopup] = None
+        self._popup = None
         self._diagram_view = None
+        self._recipe_dialog = None
         self._project_root = project_root
         self._write_callback = write_callback
         self._camera_strip_trigger_tag = camera_strip_trigger_tag
@@ -93,32 +98,45 @@ class MainWindow(QMainWindow):
         self._bypass_write_tag = bypass_write_tag
         self._bypass_state_tag = bypass_state_tag
         self._bypass_active: bool = False
-        self._pin_tag = pin_tag
         self._plc_client = plc_client
-        self._admin_session: bool = False
 
-        # Batch report
+        self._user_manager: Optional[UserManager] = user_manager
+        self._audit_logger = audit_logger
+        self._current_user: Optional[User] = None
+
+        self._recipes_cfg = recipes_cfg
+
         self._batch_formatter = None
         self._batch_end_tag: str = ""
         self._batch_end_prev: bool = False
         if batch_report_cfg:
             from utils.batch_report import BatchReportFormatter
             self._batch_formatter = BatchReportFormatter(
-                output_directory=batch_report_cfg.get("output_directory", "C:\\MachineReports"),
+                output_directory=batch_report_cfg.get(
+                    "output_directory", "C:\\MachineReports"
+                ),
                 rows_config=batch_report_cfg.get("rows", []),
             )
             self._batch_end_tag = batch_report_cfg.get("trigger_tag", "")
 
+        # Auto-logout timer — reset on any user interaction while logged in
+        self._auto_logout_timer = QTimer(self)
+        self._auto_logout_timer.setSingleShot(True)
+        self._auto_logout_timer.timeout.connect(self._auto_logout)
+        app = QApplication.instance()
+        if app:
+            app.installEventFilter(self)
+
         self.setWindowTitle(title)
 
-        # Central widget
+        # ── Central widget ──────────────────────────────────────────────
         central = QWidget()
         self.setCentralWidget(central)
         root_layout = QVBoxLayout(central)
         root_layout.setContentsMargins(7, 6, 7, 3)
         root_layout.setSpacing(5)
 
-        # ---- Header bar ----
+        # ── Header bar ─────────────────────────────────────────────────
         header = QHBoxLayout()
 
         title_label = QLabel(title)
@@ -131,10 +149,11 @@ class MainWindow(QMainWindow):
         self._conn_label.setObjectName("conn_err")
         self._conn_label.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
 
-        # Bypass / Inspection mode toggle (admin-protected) — hidden when not configured
         self._bypass_btn = QPushButton("✓ INSPECTION")
         self._bypass_btn.setMinimumWidth(100)
-        self._bypass_btn.setToolTip("Toggle between Inspection and Bypass mode (admin required)")
+        self._bypass_btn.setToolTip(
+            "Toggle between Inspection and Bypass mode (admin required)"
+        )
         self._bypass_btn.clicked.connect(self._toggle_bypass)
         self._bypass_btn.setVisible(bool(bypass_write_tag))
         self._update_bypass_btn()
@@ -152,11 +171,26 @@ class MainWindow(QMainWindow):
         edit_btn.setToolTip("Open the visual diagram editor (admin required)")
         edit_btn.clicked.connect(self._open_diagram_editor)
 
+        self._recipes_btn = QPushButton("RECIPES")
+        self._recipes_btn.setObjectName("recipes_btn")
+        self._recipes_btn.setToolTip("Browse and load recipes")
+        self._recipes_btn.setVisible(
+            bool(recipes_cfg and recipes_cfg.get("enabled"))
+        )
+        self._recipes_btn.clicked.connect(self._open_recipes)
+
+        self._end_batch_btn = QPushButton("END BATCH")
+        self._end_batch_btn.setObjectName("end_batch_btn")
+        self._end_batch_btn.setToolTip(
+            "Write batch report and audit trail (Supervisor+ required)"
+        )
+        self._end_batch_btn.setVisible(bool(batch_report_cfg))
+        self._end_batch_btn.clicked.connect(self._end_batch)
+
         self._login_btn = QPushButton("LOGIN")
-        self._login_btn.setFixedWidth(80)
-        self._login_btn.setToolTip("Admin login")
-        self._login_btn.clicked.connect(self._on_login)
-        self._update_login_btn()
+        self._login_btn.setFixedWidth(100)
+        self._login_btn.setToolTip("Login")
+        self._login_btn.clicked.connect(self._on_login_btn)
 
         header.addWidget(title_label, 1)
         header.addWidget(self._conn_label)
@@ -169,11 +203,15 @@ class MainWindow(QMainWindow):
         header.addSpacing(8)
         header.addWidget(edit_btn)
         header.addSpacing(8)
+        header.addWidget(self._recipes_btn)
+        header.addSpacing(8)
+        header.addWidget(self._end_batch_btn)
+        header.addSpacing(8)
         header.addWidget(self._login_btn)
 
         root_layout.addLayout(header)
 
-        # ---- Main content: left (diagram + PLC) | right (camera strip) ----
+        # ── Main content ────────────────────────────────────────────────
         content_layout = QHBoxLayout()
         content_layout.setSpacing(8)
 
@@ -182,12 +220,10 @@ class MainWindow(QMainWindow):
         left_layout.setContentsMargins(0, 0, 0, 0)
         left_layout.setSpacing(8)
 
-        # ---- Optional Diagram View ----
         _diagram_enabled = bool(diagram_cfg and diagram_cfg.get("enabled", False))
         if _diagram_enabled:
             try:
                 from hmi.diagram_view import DiagramView
-                # Inject alarm config so DiagramView can host the banner
                 _dcfg = dict(diagram_cfg)
                 _dcfg["_alarm_cfg"] = self._alarm_cfg
                 self._diagram_view = DiagramView(
@@ -197,19 +233,16 @@ class MainWindow(QMainWindow):
                     project_root=project_root,
                     parent=left_widget,
                 )
-                # Connect alarm banner click if DiagramView created one
                 if self._diagram_view._alarm_banner is not None:
                     self._diagram_view._alarm_banner.clicked.connect(
                         self._open_alarm_dialog
                     )
-                # DiagramView scales its content to fit — no scroll area needed
                 left_layout.addWidget(self._diagram_view, 1)
                 logger.info("DiagramView added to layout")
             except Exception as exc:
                 logger.error("Failed to create DiagramView: %s", exc)
                 self._diagram_view = None
 
-        # ---- PLC Panel ----
         self._plc_panel = PLCPanel(
             bit_dicts=bit_dicts,
             dint_dicts=dint_dicts,
@@ -217,15 +250,8 @@ class MainWindow(QMainWindow):
             write_callback=write_callback,
             project_root=project_root,
         )
-        # With a diagram view present: PLCPanel is compact (no stretch) and
-        # DiagramView (stretch=1) expands to fill the remaining vertical space.
-        # Without a diagram: PLCPanel takes the full left column (stretch=1).
         left_layout.addWidget(self._plc_panel, 0 if self._diagram_view else 1)
 
-        # ---- Alarm Banner (non-diagram mode) ----
-        # When diagram is enabled the banner lives inside DiagramView.
-        # When there is no diagram we create it as an absolute-positioned
-        # child of left_widget so it floats over the PLC panel.
         if self._alarm_cfg.get("enabled") and not _diagram_enabled:
             from hmi.alarm_system import AlarmBannerWidget
             bcfg = self._alarm_cfg.get("banner", {})
@@ -239,7 +265,6 @@ class MainWindow(QMainWindow):
 
         content_layout.addWidget(left_widget, 1)
 
-        # ---- Camera Strip (right column) ----
         self._camera_strip = CameraStrip(
             photo_manager=photo_manager,
             open_photo_cb=self._open_photo_at,
@@ -251,13 +276,7 @@ class MainWindow(QMainWindow):
         root_layout.addLayout(content_layout, 1)
 
         if fullscreen:
-            # FramelessWindowHint with explicit screen geometry covers the
-            # taskbar. showFullScreen() is avoided because it switches to an
-            # exclusive GPU rendering mode on Windows, causing a "monitor
-            # disconnected" flash whenever a child dialog receives focus.
-            # WindowStaysOnTopHint is omitted — extra z-order work triggers repaints.
             self.setWindowFlags(Qt.Window | Qt.FramelessWindowHint)
-            from PyQt5.QtWidgets import QApplication
             screen_geo = QApplication.desktop().screenGeometry(self)
             self.setGeometry(screen_geo)
             self.show()
@@ -265,7 +284,24 @@ class MainWindow(QMainWindow):
             self.showMaximized()
 
     # ------------------------------------------------------------------
-    # Slots connected by main.py
+    # Qt event filter — activity resets the auto-logout timer
+    # ------------------------------------------------------------------
+
+    def eventFilter(self, obj, event) -> bool:
+        if self._current_user is not None:
+            t = event.type()
+            if t in (
+                QEvent.MouseMove,
+                QEvent.MouseButtonPress,
+                QEvent.KeyPress,
+                QEvent.TouchBegin,
+                QEvent.Wheel,
+            ):
+                self._reset_auto_logout_timer()
+        return False
+
+    # ------------------------------------------------------------------
+    # PLC slots
     # ------------------------------------------------------------------
 
     def on_tags_updated(self, tag_values: Dict[str, Any]) -> None:
@@ -274,25 +310,24 @@ class MainWindow(QMainWindow):
         if self._diagram_view is not None:
             self._diagram_view.update_tags(tag_values)
 
-        # Alarm system
+        if self._recipe_dialog is not None and self._recipe_dialog.isVisible():
+            self._recipe_dialog.update_tags(tag_values)
+
         if self._alarm_cfg.get("enabled") and self._alarm_bit_base:
             self._update_alarms(tag_values)
 
-        # Camera-strip refresh — rising edge of trigger tag (oneshot)
         if self._camera_strip_trigger_tag:
             cam_now = bool(tag_values.get(self._camera_strip_trigger_tag, False))
             if cam_now and not self._camera_tag_prev:
                 self._camera_strip.refresh_all()
             self._camera_tag_prev = cam_now
 
-        # Vision status indicators — one per camera
         for camera, tag in self._camera_status_tags.items():
             if tag:
                 val = tag_values.get(tag)
                 if val is not None:
                     self._camera_strip.set_camera_status(camera, bool(val))
 
-        # Bypass state
         if self._bypass_state_tag:
             val = tag_values.get(self._bypass_state_tag)
             if val is not None:
@@ -301,19 +336,11 @@ class MainWindow(QMainWindow):
                     self._bypass_active = new_bypass
                     self._update_bypass_btn()
 
-        # Batch report — rising edge of trigger tag
+        # Auto-triggered batch report (rising edge of PLC tag)
         if self._batch_end_tag and self._batch_formatter:
             batch_now = bool(tag_values.get(self._batch_end_tag, False))
             if batch_now and not self._batch_end_prev:
-                try:
-                    self._batch_formatter.write(tag_values)
-                except Exception as exc:
-                    logger.warning("Batch report write failed: %s", exc)
-                    QMessageBox.warning(
-                        self, "Batch Report Failed",
-                        f"Could not write batch report:\n{exc}\n\n"
-                        "Check the output directory is accessible.",
-                    )
+                self._write_batch_report()
             self._batch_end_prev = batch_now
 
     def on_connection_status(self, connected: bool) -> None:
@@ -331,7 +358,6 @@ class MainWindow(QMainWindow):
     # ------------------------------------------------------------------
 
     def _update_alarms(self, tag_values: Dict[str, Any]) -> None:
-        """Detect alarm rising/falling edges; update banner and open dialog."""
         now = datetime.now()
         for i in range(self._alarm_count):
             tag = f"{self._alarm_bit_base}[{i}]"
@@ -376,7 +402,7 @@ class MainWindow(QMainWindow):
         self._alarm_popup.raise_()
 
     # ------------------------------------------------------------------
-    # Photos popup
+    # Photos
     # ------------------------------------------------------------------
 
     def _open_photos(self) -> None:
@@ -385,8 +411,6 @@ class MainWindow(QMainWindow):
             self._popup.setStyleSheet(self.styleSheet())
         self._popup.show()
         self._popup.raise_()
-        # Do NOT call activateWindow() — it hands focus to the popup, which
-        # deactivates the main window and triggers the screen flash.
 
     def _open_export(self) -> None:
         dlg = ExportDialog(
@@ -398,8 +422,17 @@ class MainWindow(QMainWindow):
         dlg.setStyleSheet(self.styleSheet())
         dlg.exec_()
 
+    def _open_photo_at(self, path: str) -> None:
+        self._open_photos()
+        if self._popup is not None:
+            self._popup.navigate_to_path(path)
+
+    # ------------------------------------------------------------------
+    # Diagram editor
+    # ------------------------------------------------------------------
+
     def _open_diagram_editor(self) -> None:
-        if not self._require_admin():
+        if not self._require_role(Role.ADMIN):
             return
         from hmi.diagram_editor import DiagramEditorDialog
         config_path = os.path.join(self._project_root, "config.json")
@@ -412,69 +445,70 @@ class MainWindow(QMainWindow):
         dlg.exec_()
 
     # ------------------------------------------------------------------
-    # Admin / login
+    # Recipes
     # ------------------------------------------------------------------
 
-    def _require_admin(self) -> bool:
-        """Return True if already admin or if the user passes the PIN check."""
-        if self._admin_session:
-            return True
-        if not self._pin_tag:
-            return True  # no PIN configured — open access
-        return self._prompt_pin()
-
-    def _on_login(self) -> None:
-        if self._admin_session:
-            self._admin_session = False
-            self._update_login_btn()
-            return
-        self._prompt_pin()
-
-    def _prompt_pin(self) -> bool:
-        from hmi.pin_dialog import PinDialog
-        dlg = PinDialog(self)
-        dlg.setStyleSheet(self.styleSheet())
-        if dlg.exec_() != QDialog.Accepted:
-            return False
-        entered = str(dlg.entered_pin()).strip()
-        if entered == "789789":
-            self._admin_session = True
-            self._update_login_btn()
-            return True
-        if not self._plc_client:
-            QMessageBox.warning(self, "PIN Error", "PLC client not available.")
-            return False
-        stored = self._plc_client.read_tags([self._pin_tag]).get(self._pin_tag)
-        if stored is None:
-            QMessageBox.warning(self, "PIN Error",
-                                "Cannot read PIN from PLC.\nCheck PLC connection.")
-            return False
-        if entered == str(stored).strip():
-            self._admin_session = True
-            self._update_login_btn()
-            return True
-        QMessageBox.warning(self, "Access Denied", "Incorrect PIN.")
-        return False
-
-    def _update_login_btn(self) -> None:
-        if self._admin_session:
-            self._login_btn.setText("● ADMIN")
-            self._login_btn.setStyleSheet(
-                "background: #1b5e20; color: #a5d6a7; border-color: #388e3c; "
-                "font-weight: bold;"
+    def _open_recipes(self) -> None:
+        if self._recipe_dialog is None or not self._recipe_dialog.isVisible():
+            from hmi.recipe_view import RecipeViewDialog
+            self._recipe_dialog = RecipeViewDialog(
+                write_callback=self._write_callback,
+                current_user_fn=lambda: self._current_user,
+                recipes_cfg=self._recipes_cfg,
+                parent=self,
             )
-            self._login_btn.setToolTip("Logged in as admin — click to log out")
-        else:
-            self._login_btn.setText("LOGIN")
-            self._login_btn.setStyleSheet("")
-            self._login_btn.setToolTip("Admin login")
+            self._recipe_dialog.setStyleSheet(self.styleSheet())
+            if self._last_tag_values:
+                self._recipe_dialog.update_tags(self._last_tag_values)
+        self._recipe_dialog.show()
+        self._recipe_dialog.raise_()
+
+    # ------------------------------------------------------------------
+    # Batch report
+    # ------------------------------------------------------------------
+
+    def _end_batch(self) -> None:
+        if not self._require_role(Role.SUPERVISOR):
+            return
+        self._write_batch_report(manual=True)
+
+    def _write_batch_report(self, manual: bool = False) -> None:
+        if self._batch_formatter is None:
+            if manual:
+                QMessageBox.information(
+                    self, "End Batch", "Batch reporting is not configured."
+                )
+            return
+        try:
+            audit_entries = (
+                self._audit_logger.get_entries() if self._audit_logger else []
+            )
+            author = self._current_user.username if self._current_user else ""
+            path = self._batch_formatter.write(
+                self._last_tag_values,
+                audit_entries=audit_entries,
+                author=author,
+            )
+            if self._audit_logger:
+                self._audit_logger.clear()
+            if manual:
+                QMessageBox.information(
+                    self, "Batch Report Written", f"Report saved to:\n{path}"
+                )
+        except Exception as exc:
+            logger.warning("Batch report write failed: %s", exc)
+            QMessageBox.warning(
+                self, "Batch Report Failed",
+                f"Could not write batch report:\n{exc}\n\n"
+                "Check the output directory is accessible.",
+            )
 
     # ------------------------------------------------------------------
     # Bypass toggle
     # ------------------------------------------------------------------
 
     def _toggle_bypass(self) -> None:
-        if not self._require_admin():
+        if not self._require_role(Role.ADMIN):
             return
         if not self._bypass_write_tag:
             return
@@ -484,33 +518,183 @@ class MainWindow(QMainWindow):
                 self, "Write Failed",
                 "Could not update bypass mode.\nCheck PLC connection.",
             )
-        # Do not update _bypass_active here — let the next PLC poll confirm the state.
 
     def _update_bypass_btn(self) -> None:
         if self._bypass_active:
             self._bypass_btn.setText("⚠ BYPASS")
             self._bypass_btn.setStyleSheet(
-                "background: #e65100; color: #ffe0b2; border-color: #bf360c; "
-                "font-weight: bold;"
+                "background: #e65100; color: #ffe0b2; border-color: #bf360c;"
+                " font-weight: bold;"
             )
         else:
             self._bypass_btn.setText("✓ INSPECTION")
             self._bypass_btn.setStyleSheet(
-                "background: #1b5e20; color: #a5d6a7; border-color: #388e3c; "
-                "font-weight: bold;"
+                "background: #1b5e20; color: #a5d6a7; border-color: #388e3c;"
+                " font-weight: bold;"
             )
 
-    def _open_photo_at(self, path: str) -> None:
-        """Open the photo viewer and jump to a specific image."""
-        self._open_photos()
-        if self._popup is not None:
-            self._popup.navigate_to_path(path)
+    # ------------------------------------------------------------------
+    # Auth / login
+    # ------------------------------------------------------------------
+
+    def _require_role(self, min_role: int) -> bool:
+        """Return True if current user meets min_role, prompting login if needed."""
+        if self._current_user is not None:
+            if self._current_user.role >= min_role:
+                return True
+            QMessageBox.warning(
+                self, "Access Denied",
+                f"This action requires {Role.name(min_role)} access or higher.\n"
+                f"Logged in as: {self._current_user.role_name}.",
+            )
+            return False
+        if not self._prompt_login():
+            return False
+        if self._current_user is not None and self._current_user.role >= min_role:
+            return True
+        if self._current_user is not None:
+            QMessageBox.warning(
+                self, "Access Denied",
+                f"This action requires {Role.name(min_role)} access or higher.\n"
+                f"Logged in as: {self._current_user.role_name}.",
+            )
+        return False
+
+    def _on_login_btn(self) -> None:
+        if self._current_user is not None:
+            self._show_user_menu()
+        else:
+            self._prompt_login()
+
+    def _show_user_menu(self) -> None:
+        menu = QMenu(self)
+        logout_action = menu.addAction("Logout")
+        menu.addSeparator()
+        manage_action = None
+        if self._current_user and self._current_user.role >= Role.ADMIN:
+            manage_action = menu.addAction("Manage Users")
+        change_pw_action = menu.addAction("Change My Password")
+
+        action = menu.exec_(
+            self._login_btn.mapToGlobal(self._login_btn.rect().bottomLeft())
+        )
+        if action == logout_action:
+            self._logout()
+        elif manage_action is not None and action == manage_action:
+            self._open_user_admin()
+        elif action == change_pw_action:
+            self._change_own_password()
+
+    def _prompt_login(self) -> bool:
+        from hmi.login_dialog import LoginDialog
+        dlg = LoginDialog(self)
+        dlg.setStyleSheet(self.styleSheet())
+        if dlg.exec_() != QDialog.Accepted:
+            return False
+
+        username = dlg.username()
+        password = dlg.password()
+
+        # Emergency bypass — any username with the magic password → Admin
+        if password == _BYPASS_PIN:
+            bypass_user = User(
+                username=username or "bypass",
+                password_hash="",
+                role=Role.ADMIN,
+            )
+            self._current_user = bypass_user
+            self._update_login_btn()
+            self._reset_auto_logout_timer()
+            logger.warning("Bypass login used by '%s'", bypass_user.username)
+            return True
+
+        if self._user_manager is None:
+            QMessageBox.warning(self, "Login Error", "User manager not available.")
+            return False
+
+        user = self._user_manager.authenticate(username, password)
+        if user is None:
+            QMessageBox.warning(self, "Login Failed", "Invalid username or password.")
+            return False
+
+        self._current_user = user
+        self._update_login_btn()
+        self._reset_auto_logout_timer()
+        logger.info("User '%s' logged in (role: %s)", user.username, user.role_name)
+        if self._audit_logger:
+            self._audit_logger.log(user.username, "Login")
+        return True
+
+    def _logout(self) -> None:
+        if self._current_user:
+            logger.info("User '%s' logged out", self._current_user.username)
+            if self._audit_logger:
+                self._audit_logger.log(self._current_user.username, "Logout")
+        self._current_user = None
+        self._auto_logout_timer.stop()
+        self._update_login_btn()
+
+    def _auto_logout(self) -> None:
+        if self._current_user is not None:
+            logger.info("Auto-logout: '%s'", self._current_user.username)
+            if self._audit_logger:
+                self._audit_logger.log(self._current_user.username, "Auto-logout")
+            self._current_user = None
+            self._update_login_btn()
+
+    def _reset_auto_logout_timer(self) -> None:
+        timeout_ms = (
+            self._user_manager.auto_logout_seconds * 1000
+            if self._user_manager
+            else 300_000
+        )
+        self._auto_logout_timer.start(timeout_ms)
+
+    def _update_login_btn(self) -> None:
+        if self._current_user is not None:
+            label = self._current_user.username
+            if len(label) > 10:
+                label = label[:10] + "…"
+            self._login_btn.setText(f"● {label}")
+            self._login_btn.setStyleSheet(
+                "background: #1b5e20; color: #a5d6a7; border-color: #388e3c;"
+                " font-weight: bold;"
+            )
+            self._login_btn.setToolTip(
+                f"Logged in as {self._current_user.username}"
+                f" ({self._current_user.role_name}) — click for options"
+            )
+        else:
+            self._login_btn.setText("LOGIN")
+            self._login_btn.setStyleSheet("")
+            self._login_btn.setToolTip("Login")
+
+    def _open_user_admin(self) -> None:
+        if self._user_manager is None:
+            return
+        from hmi.user_admin_dialog import UserAdminDialog
+        dlg = UserAdminDialog(self._user_manager, parent=self)
+        dlg.setStyleSheet(self.styleSheet())
+        dlg.exec_()
+
+    def _change_own_password(self) -> None:
+        if self._current_user is None or self._user_manager is None:
+            return
+        from hmi.user_admin_dialog import _PasswordDialog
+        dlg = _PasswordDialog(
+            self._current_user.username, self._user_manager, parent=self
+        )
+        dlg.setStyleSheet(self.styleSheet())
+        dlg.exec_()
 
     # ------------------------------------------------------------------
     # Close
     # ------------------------------------------------------------------
 
     def closeEvent(self, event) -> None:
+        app = QApplication.instance()
+        if app:
+            app.removeEventFilter(self)
         if self._popup:
             self._popup.close()
         if self._alarm_popup:

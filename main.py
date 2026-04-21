@@ -34,7 +34,9 @@ from photos.photo_manager import PhotoManager
 from hmi.main_window import MainWindow
 from plc.client import PLCClient
 from plc.poller import PLCPoller
+from utils.audit import AuditLogger
 from utils.logger import setup_logger
+from utils.user_manager import UserManager
 
 logger = setup_logger("hmi")
 
@@ -217,8 +219,40 @@ def main() -> None:
             if t and t not in bit_names and t not in dint_names and t not in string_names:
                 dint_names.append(t)
 
+    # Recipe tags — LoadedRecipe (DINT) + per-recipe Name (STRING) and
+    # Number/IV3_Program/VS1_Program/VS2_Program (DINT) for each slot
+    recipes_cfg = hmi_cfg.get("recipes", {})
+    if recipes_cfg.get("enabled", False):
+        _loaded_tag = recipes_cfg.get("loaded_tag", "Program:MainProgram.LoadedRecipe")
+        _base       = recipes_cfg.get("base_tag",   "Program:MainProgram.Recipes")
+        _rcnt       = int(recipes_cfg.get("count", 50))
+        if _loaded_tag not in dint_names:
+            dint_names.append(_loaded_tag)
+        for _i in range(_rcnt):
+            _name_tag = f"{_base}[{_i}].Name"
+            if _name_tag not in string_names:
+                string_names.append(_name_tag)
+            for _field in ("Number", "IV3_Program", "VS1_Program", "VS2_Program"):
+                _tag = f"{_base}[{_i}].{_field}"
+                if _tag not in dint_names:
+                    dint_names.append(_tag)
+        logger.info(
+            "Registered %d recipe tags (%d slots)", 1 + _rcnt * 5, _rcnt
+        )
+
     # ------------------------------------------------------------------
-    # 1. Photo manager
+    # 1. User manager + audit logger
+    # ------------------------------------------------------------------
+    user_manager = UserManager()
+    audit_logger = AuditLogger()
+    logger.info(
+        "UserManager loaded — %d user(s), auto-logout %ds",
+        len(user_manager.get_all_users()),
+        user_manager.auto_logout_seconds,
+    )
+
+    # ------------------------------------------------------------------
+    # 2. Photo manager
     # ------------------------------------------------------------------
     photo_manager = PhotoManager(
         watch_directory=photo_cfg["watch_directory"],
@@ -227,7 +261,7 @@ def main() -> None:
     )
 
     # ------------------------------------------------------------------
-    # 2. Qt application
+    # 3. Qt application
     # ------------------------------------------------------------------
     app = QApplication(sys.argv)
     app.setApplicationName(hmi_cfg.get("title", "Machine HMI"))
@@ -238,7 +272,7 @@ def main() -> None:
         app.setStyleSheet(stylesheet)
 
     # ------------------------------------------------------------------
-    # 3. PLC write callback
+    # 4. PLC write callback
     # ------------------------------------------------------------------
     plc_client = PLCClient(
         ip_address=plc_cfg["ip_address"],
@@ -253,7 +287,7 @@ def main() -> None:
         return ok
 
     # ------------------------------------------------------------------
-    # 4. MainWindow
+    # 5. MainWindow
     # ------------------------------------------------------------------
     window = MainWindow(
         bit_dicts=bit_dicts,
@@ -270,15 +304,17 @@ def main() -> None:
         camera_status_tags=camera_status_tags,
         bypass_write_tag=hmi_cfg.get("bypass_write_tag", ""),
         bypass_state_tag=bypass_state_tag,
-        pin_tag=hmi_cfg.get("admin_pin_tag", ""),
+        user_manager=user_manager,
+        audit_logger=audit_logger,
         plc_client=plc_client,
         batch_report_cfg=batch_report_cfg if batch_report_cfg else None,
         photo_export_limit=photo_cfg.get("photo_export_limit", 1000),
         alarm_cfg=alarm_cfg if alarm_cfg else None,
+        recipes_cfg=recipes_cfg if recipes_cfg.get("enabled") else None,
     )
 
     # ------------------------------------------------------------------
-    # 5. PLC poller
+    # 6. PLC poller
     # ------------------------------------------------------------------
     poller = PLCPoller(
         ip_address=plc_cfg["ip_address"],
@@ -296,12 +332,12 @@ def main() -> None:
     logger.info("HMI ready — PLC: %s", plc_cfg["ip_address"])
 
     # ------------------------------------------------------------------
-    # 6. Run event loop
+    # 7. Run event loop
     # ------------------------------------------------------------------
     exit_code = app.exec_()
 
     # ------------------------------------------------------------------
-    # 7. Cleanup
+    # 8. Cleanup
     # ------------------------------------------------------------------
     logger.info("Shutting down…")
     poller.stop()
