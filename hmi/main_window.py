@@ -211,6 +211,17 @@ class MainWindow(QMainWindow):
 
         root_layout.addLayout(header)
 
+        # Alarm banner spans full window width between header and content.
+        # Placed in root_layout to avoid QSS background conflicts inside
+        # left_widget, where PLCPanel's opaque painting covered it.
+        _diagram_enabled = bool(diagram_cfg and diagram_cfg.get("enabled", False))
+        if self._alarm_cfg.get("enabled") and not _diagram_enabled:
+            from hmi.alarm_system import AlarmBannerWidget
+            self._alarm_banner = AlarmBannerWidget(central)
+            self._alarm_banner.setFixedHeight(46)
+            root_layout.addWidget(self._alarm_banner)
+            self._alarm_banner.clicked.connect(self._open_alarm_dialog)
+
         # ── Main content ────────────────────────────────────────────────
         content_layout = QHBoxLayout()
         content_layout.setSpacing(8)
@@ -220,7 +231,6 @@ class MainWindow(QMainWindow):
         left_layout.setContentsMargins(0, 0, 0, 0)
         left_layout.setSpacing(8)
 
-        _diagram_enabled = bool(diagram_cfg and diagram_cfg.get("enabled", False))
         if _diagram_enabled:
             try:
                 from hmi.diagram_view import DiagramView
@@ -251,16 +261,6 @@ class MainWindow(QMainWindow):
             project_root=project_root,
         )
         left_layout.addWidget(self._plc_panel, 0 if self._diagram_view else 1)
-
-        if self._alarm_cfg.get("enabled") and not _diagram_enabled:
-            from hmi.alarm_system import AlarmBannerWidget
-            self._alarm_banner = AlarmBannerWidget(left_widget)
-            self._alarm_banner.setFixedHeight(46)
-            # Insert at top of left_layout so it sits above the PLC panel and
-            # is always visible — absolute positioning caused z-order conflicts
-            # with PLCPanel's opaque background painting.
-            left_layout.insertWidget(0, self._alarm_banner)
-            self._alarm_banner.clicked.connect(self._open_alarm_dialog)
 
         content_layout.addWidget(left_widget, 1)
 
