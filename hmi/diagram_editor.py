@@ -56,7 +56,8 @@ ITEM_NUMERIC        = "numeric_display"
 ITEM_MULTISTATE     = "multistate_indicator"
 ITEM_NUMERIC_INPUT  = "numeric_input"
 ITEM_STRING_DISPLAY = "string_display"
-ITEM_STRING_INPUT   = "string_input"
+ITEM_STRING_INPUT    = "string_input"
+ITEM_ALARM_INDICATOR = "alarm_indicator"
 PALETTE_MIME        = "application/x-diagram-palette"
 
 # Editor-only "_" prefixed keys are stripped when writing to config.json
@@ -141,6 +142,11 @@ _DEFAULT_STRING_INPUT: dict = {
     "font_size": 14,
     "color": "#00e5ff",
     "bg_color": "#0a0a1a",
+}
+_DEFAULT_ALARM_INDICATOR: dict = {
+    "type": ITEM_ALARM_INDICATOR,
+    "x": 10, "y": 10,
+    "width": 300, "height": 60,
 }
 
 
@@ -694,6 +700,40 @@ class StringInputOverlay(OverlayItem):
         self._paint_selection_border(painter)
 
 
+class AlarmIndicatorOverlay(OverlayItem):
+    """Draggable rectangle representing the alarm indicator widget on the diagram."""
+
+    def __init__(self, cfg: dict, parent: QWidget):
+        super().__init__(cfg, parent)
+        self._refresh_geometry()
+
+    def _sync_pos_to_cfg(self) -> None:
+        scale = self._get_scale()
+        self.cfg["x"] = round(self.x() / scale)
+        self.cfg["y"] = round(self.y() / scale)
+
+    def _refresh_geometry(self) -> None:
+        scale = self._get_scale()
+        self.resize(round(self.cfg.get("width", 300) * scale),
+                    round(self.cfg.get("height", 60) * scale))
+        self.move(round(self.cfg.get("x", 10) * scale),
+                  round(self.cfg.get("y", 10) * scale))
+
+    def paintEvent(self, _event) -> None:
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.Antialiasing)
+        painter.setBrush(QBrush(QColor("#0a2010")))
+        painter.setPen(QPen(QColor("#388e3c"), 2))
+        painter.drawRoundedRect(2, 2, self.width() - 4, self.height() - 4, 4, 4)
+        f = QFont()
+        f.setPointSize(max(7, round(9 * self._get_scale())))
+        f.setBold(True)
+        painter.setFont(f)
+        painter.setPen(QColor("#a5d6a7"))
+        painter.drawText(self.rect(), Qt.AlignCenter, "✓  ALARM INDICATOR")
+        self._paint_selection_border(painter)
+
+
 # ─────────────────────────────────────────────────────────────────────────────
 # Palette
 # ─────────────────────────────────────────────────────────────────────────────
@@ -791,6 +831,16 @@ class _PaletteIcon(QWidget):
             f2.setPointSize(7)
             p.setFont(f2)
             p.drawText(QRect(w - 14, h // 4 + 2, 12, 12), Qt.AlignRight | Qt.AlignTop, "✎")
+        elif self._type == ITEM_ALARM_INDICATOR:
+            p.setBrush(QBrush(QColor("#0a2010")))
+            p.setPen(QPen(QColor("#388e3c"), 2))
+            p.drawRoundedRect(3, h // 3, w - 6, h // 3, 3, 3)
+            p.setPen(QColor("#a5d6a7"))
+            f = QFont()
+            f.setPointSize(7)
+            f.setBold(True)
+            p.setFont(f)
+            p.drawText(QRect(3, h // 3, w - 6, h // 3), Qt.AlignCenter, "ALM")
 
 
 class PaletteItemWidget(QFrame):
@@ -1068,6 +1118,14 @@ class EditorCanvas(QWidget):
             cfg["x"] = round((x - cfg["width"]  * s / 2) / s)
             cfg["y"] = round((y - cfg["height"] * s / 2) / s)
             overlay = StringInputOverlay(cfg, self)
+        elif item_type == ITEM_ALARM_INDICATOR:
+            for existing in list(self._overlays):
+                if existing.cfg.get("type") == ITEM_ALARM_INDICATOR:
+                    self.remove_overlay(existing)
+            cfg = copy.deepcopy(_DEFAULT_ALARM_INDICATOR)
+            cfg["x"] = round((x - cfg["width"]  * s / 2) / s)
+            cfg["y"] = round((y - cfg["height"] * s / 2) / s)
+            overlay = AlarmIndicatorOverlay(cfg, self)
         else:
             return
         self.add_overlay(overlay)
@@ -1723,7 +1781,8 @@ class DiagramEditorDialog(QDialog):
             (ITEM_NUMERIC,       "Numeric Display"),
             (ITEM_NUMERIC_INPUT, "Numeric Input"),
             (ITEM_STRING_DISPLAY,"String Display"),
-            (ITEM_STRING_INPUT,  "String Input"),
+            (ITEM_STRING_INPUT,   "String Input"),
+            (ITEM_ALARM_INDICATOR,"Alarm Indicator"),
         ]:
             lay.addWidget(PaletteItemWidget(itype, label))
         lay.addStretch()
@@ -1796,6 +1855,12 @@ class DiagramEditorDialog(QDialog):
             c["type"] = ITEM_STRING_INPUT
             self._canvas.add_overlay(StringInputOverlay(c, self._canvas))
 
+        alarm_ind = diagram.get("alarm_indicator")
+        if alarm_ind:
+            c = copy.deepcopy(alarm_ind)
+            c["type"] = ITEM_ALARM_INDICATOR
+            self._canvas.add_overlay(AlarmIndicatorOverlay(c, self._canvas))
+
         self._dirty_lbl.setText("")
 
     def _write_backup(self) -> None:
@@ -1832,6 +1897,7 @@ class DiagramEditorDialog(QDialog):
         indicators, buttons, text_labels, numeric_displays, multistate_indicators = \
             [], [], [], [], []
         numeric_inputs, string_displays, string_inputs = [], [], []
+        alarm_indicator_cfg = None
         for ov in self._canvas.get_overlays():
             # Strip editor-only "_" keys and the "type" sentinel before saving
             c = {k: v for k, v in ov.cfg.items()
@@ -1853,6 +1919,8 @@ class DiagramEditorDialog(QDialog):
                 string_displays.append(c)
             elif t == ITEM_STRING_INPUT:
                 string_inputs.append(c)
+            elif t == ITEM_ALARM_INDICATOR:
+                alarm_indicator_cfg = c
 
         d["indicators"]            = indicators
         d["buttons"]               = buttons
@@ -1862,6 +1930,10 @@ class DiagramEditorDialog(QDialog):
         d["numeric_inputs"]        = numeric_inputs
         d["string_displays"]       = string_displays
         d["string_inputs"]         = string_inputs
+        if alarm_indicator_cfg is not None:
+            d["alarm_indicator"] = alarm_indicator_cfg
+        else:
+            d.pop("alarm_indicator", None)
 
         try:
             with open(self._config_path, "w", encoding="utf-8") as f:

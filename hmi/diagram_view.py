@@ -331,6 +331,7 @@ class DiagramView(QWidget):
         self._numeric_inputs:   List[dict] = diagram_cfg.get("numeric_inputs",  [])
         self._string_displays:  List[dict] = diagram_cfg.get("string_displays", [])
         self._string_inputs:    List[dict] = diagram_cfg.get("string_inputs",   [])
+        self._alarm_indicator_cfg: dict = diagram_cfg.get("alarm_indicator", {})
 
         # tag name → current bool state
         self._tag_states: Dict[str, bool] = {}
@@ -365,6 +366,14 @@ class DiagramView(QWidget):
         # Expand to fill whatever space the layout gives us
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
         self.setMinimumSize(1, 1)
+
+        # Alarm indicator — free-positioned child widget
+        self._alarm_indicator = None
+        _alarm_cfg = diagram_cfg.get("_alarm_cfg", {})
+        if self._alarm_indicator_cfg and _alarm_cfg.get("enabled"):
+            from hmi.alarm_system import AlarmIndicatorWidget
+            self._alarm_indicator = AlarmIndicatorWidget(self)
+            self._alarm_indicator.raise_()
 
         # Build button widgets (positioned by _reposition_buttons)
         self._build_buttons()
@@ -420,6 +429,16 @@ class DiagramView(QWidget):
             font.setPointSize(max(6, round(cfg.get("font_size", 13) * s)))
             font.setBold(bool(cfg.get("font_bold", False)))
             btn.setFont(font)
+        if self._alarm_indicator is not None and self._alarm_indicator_cfg:
+            c = self._alarm_indicator_cfg
+            self._alarm_indicator.move(
+                round(c.get("x", 10) * s), round(c.get("y", 10) * s)
+            )
+            self._alarm_indicator.resize(
+                round(c.get("width", 300) * s), round(c.get("height", 60) * s)
+            )
+            self._alarm_indicator.raise_()
+
     def _apply_button_style(self, btn: QPushButton, cfg: dict, state: bool) -> None:
         color = cfg.get(
             "color_on" if state else "color_off",

@@ -83,6 +83,7 @@ class MainWindow(QMainWindow):
         self._alarm_str_base: str = self._alarm_cfg.get("description_tag", "")
         self._alarm_prev: Dict[int, bool] = {i: False for i in range(self._alarm_count)}
         self._alarm_active_since: Dict[int, datetime] = {}
+        self._alarm_popup = None
 
         self._last_tag_values: Dict[str, Any] = {}
         self._popup = None
@@ -240,6 +241,10 @@ class MainWindow(QMainWindow):
                     parent=left_widget,
                 )
                 left_layout.addWidget(self._diagram_view, 1)
+                _ai = self._diagram_view._alarm_indicator
+                if _ai is not None:
+                    _ai.clicked.connect(self._open_alarm_dialog)
+                    _ai.alarm_activated.connect(self._open_alarm_dialog)
                 logger.info("DiagramView added to layout")
             except Exception as exc:
                 logger.error("Failed to create DiagramView: %s", exc)
@@ -360,6 +365,16 @@ class MainWindow(QMainWindow):
                 self._alarm_active_since.pop(i, None)
             self._alarm_prev[i] = cur
 
+        events = self._build_alarm_events(tag_values)
+
+        if self._diagram_view is not None:
+            ai = getattr(self._diagram_view, "_alarm_indicator", None)
+            if ai is not None:
+                ai.update_alarms(events)
+
+        if self._alarm_popup is not None and self._alarm_popup.isVisible():
+            self._alarm_popup.refresh(events)
+
     def _build_alarm_events(self, tag_values: Dict[str, Any]):
         from hmi.alarm_system import AlarmEvent
         events = []
@@ -369,6 +384,17 @@ class MainWindow(QMainWindow):
             events.append(AlarmEvent(index=i, description=desc, activated_at=ts))
         events.sort(key=lambda e: e.activated_at, reverse=True)
         return events
+
+    def _open_alarm_dialog(self) -> None:
+        events = self._build_alarm_events(self._last_tag_values)
+        if self._alarm_popup is None or not self._alarm_popup.isVisible():
+            from hmi.alarm_system import AlarmDialog
+            self._alarm_popup = AlarmDialog(events, parent=self)
+            self._alarm_popup.setStyleSheet(self.styleSheet())
+        else:
+            self._alarm_popup.refresh(events)
+        self._alarm_popup.show()
+        self._alarm_popup.raise_()
 
     # ------------------------------------------------------------------
     # Photos
