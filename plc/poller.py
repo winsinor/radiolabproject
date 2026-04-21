@@ -44,39 +44,41 @@ class PLCPoller(QThread):
             len(self.all_tags),
             self.poll_interval_s,
         )
+        try:
+            while self._running:
+                start = time.monotonic()
 
-        while self._running:
-            start = time.monotonic()
+                tag_values: Dict[str, Any] = self.client.read_tags(self.all_tags)
 
-            tag_values: Dict[str, Any] = self.client.read_tags(self.all_tags)
+                # Detect connection state change
+                now_connected = self.client.connected
+                if now_connected != self._last_connected:
+                    self.connection_status.emit(now_connected)
+                    self._last_connected = now_connected
+                    if now_connected:
+                        logger.info("PLC connected")
+                    else:
+                        logger.warning("PLC disconnected")
 
-            # Detect connection state change
-            now_connected = self.client.connected
-            if now_connected != self._last_connected:
-                self.connection_status.emit(now_connected)
-                self._last_connected = now_connected
-                if now_connected:
-                    logger.info("PLC connected")
-                else:
-                    logger.warning("PLC disconnected")
+                self.tags_updated.emit(tag_values)
 
-            self.tags_updated.emit(tag_values)
-
-            elapsed = time.monotonic() - start
-            if elapsed > self.poll_interval_s * 1.5:
-                logger.debug(
-                    "Poll overrun: %.2f s elapsed (interval %.2f s)",
-                    elapsed, self.poll_interval_s,
-                )
-            sleep_time = max(0.0, self.poll_interval_s - elapsed)
-            # Sleep in small increments so stop() is responsive
-            slept = 0.0
-            while self._running and slept < sleep_time:
-                time.sleep(0.05)
-                slept += 0.05
-
-        self.client.close()
-        logger.info("PLCPoller stopped")
+                elapsed = time.monotonic() - start
+                if elapsed > self.poll_interval_s * 1.5:
+                    logger.debug(
+                        "Poll overrun: %.2f s elapsed (interval %.2f s)",
+                        elapsed, self.poll_interval_s,
+                    )
+                sleep_time = max(0.0, self.poll_interval_s - elapsed)
+                # Sleep in small increments so stop() is responsive
+                slept = 0.0
+                while self._running and slept < sleep_time:
+                    time.sleep(0.05)
+                    slept += 0.05
+        except Exception:
+            logger.exception("PLCPoller thread crashed — polling stopped")
+        finally:
+            self.client.close()
+            logger.info("PLCPoller stopped")
 
     def stop(self) -> None:
         self._running = False

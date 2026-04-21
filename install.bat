@@ -87,6 +87,15 @@ if not exist "%PHOTO_DIR%" (
     echo [OK] Photo watch directory already exists: %PHOTO_DIR%
 )
 
+:: ---- Create report output directory ----
+set REPORTS_DIR=C:\MachineReports
+if not exist "%REPORTS_DIR%" (
+    mkdir "%REPORTS_DIR%"
+    echo [OK] Created report output directory: %REPORTS_DIR%
+) else (
+    echo [OK] Report output directory already exists: %REPORTS_DIR%
+)
+
 :: ---- Register autostart via Windows Task Scheduler ----
 echo.
 echo Registering HMI autostart in Task Scheduler...
