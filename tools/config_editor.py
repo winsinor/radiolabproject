@@ -1,8 +1,13 @@
 """
-Config Editor — standalone tool to edit config.json for the HMI.
-Run via edit_config.bat from the project root.
+Config Editor — edit config.json for the HMI.
+
+Can be opened two ways:
+  • Standalone: run via edit_config.bat (calls main())
+  • Embedded:   from hmi/diagram_editor.py Settings button
+                (imports and instantiates ConfigEditorDialog directly)
 """
 
+import copy
 import json
 import os
 import shutil
@@ -12,15 +17,15 @@ from datetime import datetime
 from PyQt5.QtCore import Qt
 from PyQt5.QtGui import QColor
 from PyQt5.QtWidgets import (
-    QApplication, QMainWindow, QWidget, QTabWidget,
+    QApplication, QDialog, QDialogButtonBox, QFileDialog,
+    QWidget, QTabWidget,
     QVBoxLayout, QHBoxLayout, QFormLayout, QGroupBox,
     QLabel, QLineEdit, QSpinBox, QCheckBox, QPushButton,
-    QListWidget, QDialog, QDialogButtonBox, QFileDialog,
-    QMessageBox, QColorDialog, QSizePolicy, QStatusBar,
+    QListWidget, QMessageBox, QColorDialog, QSizePolicy,
 )
 
-# Path to config.json relative to this file's location (one level up)
-CONFIG_PATH = os.path.join(os.path.dirname(__file__), "..", "config.json")
+# Default path used when running standalone
+_DEFAULT_CONFIG_PATH = os.path.join(os.path.dirname(__file__), "..", "config.json")
 
 
 # ---------------------------------------------------------------------------
@@ -63,19 +68,13 @@ class ColorButton(QPushButton):
         self._refresh()
 
 
-def _browse_file(parent, line_edit, caption, file_filter="Images (*.png *.jpg *.bmp)"):
-    path, _ = QFileDialog.getOpenFileName(parent, caption, "", file_filter)
-    if path:
-        line_edit.setText(path)
-
-
 def _browse_dir(parent, line_edit, caption):
     path = QFileDialog.getExistingDirectory(parent, caption, "")
     if path:
         line_edit.setText(path)
 
 
-def _path_row(parent, label_text, caption, is_dir=False, file_filter="Images (*.png *.jpg *.bmp)"):
+def _path_row(parent, caption, is_dir=False):
     """Return (QHBoxLayout, QLineEdit) for a path field with Browse button."""
     row = QHBoxLayout()
     edit = QLineEdit()
@@ -83,15 +82,13 @@ def _path_row(parent, label_text, caption, is_dir=False, file_filter="Images (*.
     btn.setFixedWidth(80)
     if is_dir:
         btn.clicked.connect(lambda: _browse_dir(parent, edit, caption))
-    else:
-        btn.clicked.connect(lambda: _browse_file(parent, edit, caption, file_filter))
     row.addWidget(edit)
     row.addWidget(btn)
     return row, edit
 
 
 def _list_section(title, fmt_fn):
-    """Return (QGroupBox, QListWidget, add_btn, edit_btn, rm_btn)."""
+    """Return (QGroupBox, QListWidget, add_btn, edit_btn, rm_btn, refresh_fn)."""
     box = QGroupBox(title)
     vbox = QVBoxLayout(box)
 
@@ -140,13 +137,14 @@ class TagEditDialog(QDialog):
         self._icon_off_edit = None
 
         if tag_type == "bit":
-            icon_on_row, self._icon_on_edit = _path_row(self, "Icon (ON state)", "Select ON icon")
-            icon_off_row, self._icon_off_edit = _path_row(self, "Icon (OFF state)", "Select OFF icon")
-            if data:
-                self._icon_on_edit.setText(data.get("icon_on", ""))
-                self._icon_off_edit.setText(data.get("icon_off", ""))
-            form.addRow("Icon ON (optional)", icon_on_row)
-            form.addRow("Icon OFF (optional)", icon_off_row)
+            ion_row = QHBoxLayout()
+            self._icon_on_edit = QLineEdit(data.get("icon_on", "") if data else "")
+            ion_row.addWidget(self._icon_on_edit)
+            ioff_row = QHBoxLayout()
+            self._icon_off_edit = QLineEdit(data.get("icon_off", "") if data else "")
+            ioff_row.addWidget(self._icon_off_edit)
+            form.addRow("Icon ON (optional)", ion_row)
+            form.addRow("Icon OFF (optional)", ioff_row)
 
         buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
         buttons.accepted.connect(self._accept)
@@ -171,8 +169,8 @@ class TagEditDialog(QDialog):
             "label": self.label_edit.text().strip(),
         }
         if self.tag_type == "bit":
-            on = self._icon_on_edit.text().strip()
-            off = self._icon_off_edit.text().strip()
+            on = self._icon_on_edit.text().strip() if self._icon_on_edit else ""
+            off = self._icon_off_edit.text().strip() if self._icon_off_edit else ""
             if on:
                 d["icon_on"] = on
             if off:
@@ -180,152 +178,35 @@ class TagEditDialog(QDialog):
         return d
 
 
-class IndicatorEditDialog(QDialog):
-    """Add / edit a diagram indicator."""
-
-    def __init__(self, data=None, parent=None):
-        super().__init__(parent)
-        self.setWindowTitle("Edit Indicator" if data else "Add Indicator")
-        self.setMinimumWidth(320)
-
-        form = QFormLayout()
-
-        self.tag_edit = QLineEdit(data.get("tag", "") if data else "")
-        self.x_spin = QSpinBox(); self.x_spin.setRange(0, 9999)
-        self.y_spin = QSpinBox(); self.y_spin.setRange(0, 9999)
-        self.size_spin = QSpinBox(); self.size_spin.setRange(4, 200)
-        self.size_spin.setValue(30)
-
-        if data:
-            self.x_spin.setValue(data.get("x", 0))
-            self.y_spin.setValue(data.get("y", 0))
-            self.size_spin.setValue(data.get("size", 30))
-
-        form.addRow("Tag *", self.tag_edit)
-        form.addRow("X position", self.x_spin)
-        form.addRow("Y position", self.y_spin)
-        form.addRow("Size (px)", self.size_spin)
-
-        buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
-        buttons.accepted.connect(self._accept)
-        buttons.rejected.connect(self.reject)
-
-        layout = QVBoxLayout(self)
-        layout.addLayout(form)
-        layout.addWidget(buttons)
-
-    def _accept(self):
-        if not self.tag_edit.text().strip():
-            QMessageBox.warning(self, "Required", "Tag cannot be empty.")
-            return
-        self.accept()
-
-    def result_data(self):
-        return {
-            "tag": self.tag_edit.text().strip(),
-            "x": self.x_spin.value(),
-            "y": self.y_spin.value(),
-            "size": self.size_spin.value(),
-        }
-
-
-class ButtonEditDialog(QDialog):
-    """Add / edit a diagram button."""
-
-    def __init__(self, data=None, parent=None):
-        super().__init__(parent)
-        self.setWindowTitle("Edit Button" if data else "Add Button")
-        self.setMinimumWidth(440)
-
-        d = data or {}
-        form = QFormLayout()
-
-        self.label_edit = QLineEdit(d.get("label", ""))
-        self.write_tag_edit = QLineEdit(d.get("write_tag", ""))
-        self.state_tag_edit = QLineEdit(d.get("state_tag", ""))
-
-        self.x_spin = QSpinBox(); self.x_spin.setRange(0, 9999); self.x_spin.setValue(d.get("x", 0))
-        self.y_spin = QSpinBox(); self.y_spin.setRange(0, 9999); self.y_spin.setValue(d.get("y", 0))
-        self.w_spin = QSpinBox(); self.w_spin.setRange(20, 2000); self.w_spin.setValue(d.get("width", 120))
-        self.h_spin = QSpinBox(); self.h_spin.setRange(20, 500); self.h_spin.setValue(d.get("height", 50))
-        self.font_spin = QSpinBox(); self.font_spin.setRange(6, 72); self.font_spin.setValue(d.get("font_size", 13))
-        self.bold_check = QCheckBox(); self.bold_check.setChecked(d.get("font_bold", False))
-
-        self.color_on_btn = ColorButton(d.get("color_on", "#00e676"))
-        self.color_off_btn = ColorButton(d.get("color_off", "#b71c1c"))
-        self.text_color_btn = ColorButton(d.get("text_color", "#ffffff"))
-
-        form.addRow("Label *", self.label_edit)
-        form.addRow("Write Tag *", self.write_tag_edit)
-        form.addRow("State Tag (optional)", self.state_tag_edit)
-        form.addRow("X position", self.x_spin)
-        form.addRow("Y position", self.y_spin)
-        form.addRow("Width (px)", self.w_spin)
-        form.addRow("Height (px)", self.h_spin)
-        form.addRow("Font Size", self.font_spin)
-        form.addRow("Bold", self.bold_check)
-        form.addRow("Color ON", self.color_on_btn)
-        form.addRow("Color OFF", self.color_off_btn)
-        form.addRow("Text Color", self.text_color_btn)
-
-        buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
-        buttons.accepted.connect(self._accept)
-        buttons.rejected.connect(self.reject)
-
-        layout = QVBoxLayout(self)
-        layout.addLayout(form)
-        layout.addWidget(buttons)
-
-    def _accept(self):
-        if not self.label_edit.text().strip():
-            QMessageBox.warning(self, "Required", "Label cannot be empty.")
-            return
-        if not self.write_tag_edit.text().strip():
-            QMessageBox.warning(self, "Required", "Write Tag cannot be empty.")
-            return
-        self.accept()
-
-    def result_data(self):
-        d = {
-            "label": self.label_edit.text().strip(),
-            "write_tag": self.write_tag_edit.text().strip(),
-            "x": self.x_spin.value(),
-            "y": self.y_spin.value(),
-            "width": self.w_spin.value(),
-            "height": self.h_spin.value(),
-            "font_size": self.font_spin.value(),
-            "font_bold": self.bold_check.isChecked(),
-            "color_on": self.color_on_btn.color(),
-            "color_off": self.color_off_btn.color(),
-            "text_color": self.text_color_btn.color(),
-        }
-        st = self.state_tag_edit.text().strip()
-        if st:
-            d["state_tag"] = st
-        return d
-
-
 # ---------------------------------------------------------------------------
-# Main editor window
+# Main dialog class
 # ---------------------------------------------------------------------------
 
-class ConfigEditor(QMainWindow):
+class ConfigEditorDialog(QDialog):
+    """
+    Full config.json editor presented as a modal dialog.
 
-    def __init__(self):
-        super().__init__()
-        self.setWindowTitle("HMI Config Editor")
-        self.resize(700, 620)
+    Parameters
+    ----------
+    config_path : str
+        Absolute path to the config.json file to edit.
+    parent : QWidget, optional
+    """
+
+    def __init__(self, config_path: str, parent=None):
+        super().__init__(parent)
+        self._config_path = os.path.abspath(config_path)
+        self.setWindowTitle("HMI Settings")
+        self.setMinimumSize(700, 620)
         self._dirty = False
         self._config = {}
 
-        # In-memory lists for the three tag types
-        self._bits = []
-        self._dints = []
-        self._strings = []
+        self._bits: list = []
+        self._dints: list = []
+        self._strings: list = []
 
         central = QWidget()
-        self.setCentralWidget(central)
-        root = QVBoxLayout(central)
+        root = QVBoxLayout(self)
         root.setContentsMargins(8, 8, 8, 4)
 
         self._tabs = QTabWidget()
@@ -363,34 +244,37 @@ class ConfigEditor(QMainWindow):
         conn_group = QGroupBox("Connection")
         form = QFormLayout(conn_group)
         self._plc_ip = QLineEdit()
-        self._plc_slot = QSpinBox(); self._plc_slot.setRange(0, 15)
-        self._plc_poll = QSpinBox(); self._plc_poll.setRange(50, 60000); self._plc_poll.setSuffix(" ms")
+        self._plc_slot = QSpinBox()
+        self._plc_slot.setRange(0, 15)
+        self._plc_poll = QSpinBox()
+        self._plc_poll.setRange(50, 60000)
+        self._plc_poll.setSuffix(" ms")
         form.addRow("IP Address", self._plc_ip)
         form.addRow("Slot", self._plc_slot)
         form.addRow("Poll Interval", self._plc_poll)
         vbox.addWidget(conn_group)
 
-        # Bits
         bits_box, self._bits_list, b_add, b_edit, b_rm, self._bits_refresh = \
-            _list_section("Digital Bits (BOOL)", lambda d: f"{d.get('label', '')}  ({d.get('tag', '')})")
+            _list_section("Digital Bits (BOOL)",
+                          lambda d: f"{d.get('label', '')}  ({d.get('tag', '')})")
         b_add.clicked.connect(lambda: self._tag_add("bit"))
         b_edit.clicked.connect(lambda: self._tag_edit("bit"))
         b_rm.clicked.connect(lambda: self._tag_remove("bit"))
         self._bits_list.doubleClicked.connect(lambda: self._tag_edit("bit"))
         vbox.addWidget(bits_box)
 
-        # DINTs
         dints_box, self._dints_list, d_add, d_edit, d_rm, self._dints_refresh = \
-            _list_section("Integer Values (DINT)", lambda d: f"{d.get('label', '')}  ({d.get('tag', '')})")
+            _list_section("Integer Values (DINT)",
+                          lambda d: f"{d.get('label', '')}  ({d.get('tag', '')})")
         d_add.clicked.connect(lambda: self._tag_add("dint"))
         d_edit.clicked.connect(lambda: self._tag_edit("dint"))
         d_rm.clicked.connect(lambda: self._tag_remove("dint"))
         self._dints_list.doubleClicked.connect(lambda: self._tag_edit("dint"))
         vbox.addWidget(dints_box)
 
-        # Strings
         strings_box, self._strings_list, s_add, s_edit, s_rm, self._strings_refresh = \
-            _list_section("String Values (STRING)", lambda d: f"{d.get('label', '')}  ({d.get('tag', '')})")
+            _list_section("String Values (STRING)",
+                          lambda d: f"{d.get('label', '')}  ({d.get('tag', '')})")
         s_add.clicked.connect(lambda: self._tag_add("string"))
         s_edit.clicked.connect(lambda: self._tag_edit("string"))
         s_rm.clicked.connect(lambda: self._tag_remove("string"))
@@ -408,7 +292,9 @@ class ConfigEditor(QMainWindow):
         form = QFormLayout(disp_group)
         self._hmi_title = QLineEdit()
         self._hmi_fullscreen = QCheckBox()
-        self._hmi_poll = QSpinBox(); self._hmi_poll.setRange(50, 60000); self._hmi_poll.setSuffix(" ms")
+        self._hmi_poll = QSpinBox()
+        self._hmi_poll.setRange(50, 60000)
+        self._hmi_poll.setSuffix(" ms")
         self._camera_trigger_tag = QLineEdit()
         self._camera_trigger_tag.setPlaceholderText("e.g. Program.UpdateCameraStrip")
         form.addRow("Window Title", self._hmi_title)
@@ -419,24 +305,23 @@ class ConfigEditor(QMainWindow):
 
         theme_group = QGroupBox("Theme Colors")
         theme_form = QFormLayout(theme_group)
-        self._theme_bg = ColorButton()
+        self._theme_bg     = ColorButton()
         self._theme_accent = ColorButton()
-        self._theme_on = ColorButton()
-        self._theme_off = ColorButton()
-        self._theme_text = ColorButton()
-        self._theme_panel = ColorButton()
-        theme_form.addRow("Background", self._theme_bg)
-        theme_form.addRow("Accent", self._theme_accent)
-        theme_form.addRow("ON Color", self._theme_on)
-        theme_form.addRow("OFF Color", self._theme_off)
-        theme_form.addRow("Text", self._theme_text)
+        self._theme_on     = ColorButton()
+        self._theme_off    = ColorButton()
+        self._theme_text   = ColorButton()
+        self._theme_panel  = ColorButton()
+        theme_form.addRow("Background",    self._theme_bg)
+        theme_form.addRow("Accent",        self._theme_accent)
+        theme_form.addRow("ON Color",      self._theme_on)
+        theme_form.addRow("OFF Color",     self._theme_off)
+        theme_form.addRow("Text",          self._theme_text)
         theme_form.addRow("Panel Background", self._theme_panel)
-
         for btn in (self._theme_bg, self._theme_accent, self._theme_on,
                     self._theme_off, self._theme_text, self._theme_panel):
             btn.clicked.connect(self._mark_dirty)
-
         vbox.addWidget(theme_group)
+
         vbox.addStretch()
         return w
 
@@ -446,13 +331,18 @@ class ConfigEditor(QMainWindow):
 
         group = QGroupBox("Photo Settings")
         form = QFormLayout(group)
-        watch_row, self._photos_watch = _path_row(w, "Watch Directory", "Select watch folder", is_dir=True)
-        self._photos_max = QSpinBox(); self._photos_max.setRange(1, 10000)
+        watch_row, self._photos_watch = _path_row(w, "Select watch folder", is_dir=True)
+        self._photos_max = QSpinBox()
+        self._photos_max.setRange(1, 10000)
+        self._photos_export_limit = QSpinBox()
+        self._photos_export_limit.setRange(1, 100000)
+        self._photos_export_limit.setSuffix("  photos")
         self._photos_pattern = QLineEdit()
         self._photos_pattern.setMinimumWidth(350)
 
         form.addRow("Watch Directory", watch_row)
         form.addRow("Max Photos Displayed", self._photos_max)
+        form.addRow("Photo Export Limit", self._photos_export_limit)
         form.addRow("Filename Pattern (regex)", self._photos_pattern)
         vbox.addWidget(group)
         vbox.addStretch()
@@ -504,12 +394,12 @@ class ConfigEditor(QMainWindow):
     # ------------------------------------------------------------------
 
     def load_config(self):
-        config_path = os.path.abspath(CONFIG_PATH)
-        if not os.path.exists(config_path):
-            QMessageBox.critical(self, "Error", f"config.json not found at:\n{config_path}")
+        if not os.path.exists(self._config_path):
+            QMessageBox.critical(self, "Error",
+                                 f"config.json not found at:\n{self._config_path}")
             return
 
-        with open(config_path, "r", encoding="utf-8") as f:
+        with open(self._config_path, "r", encoding="utf-8") as f:
             self._config = json.load(f)
 
         plc = self._config.get("plc", {})
@@ -518,8 +408,8 @@ class ConfigEditor(QMainWindow):
         self._plc_poll.setValue(plc.get("poll_interval_ms", 500))
 
         tags = plc.get("tags", {})
-        self._bits = [self._normalise(t) for t in tags.get("bits", [])]
-        self._dints = [self._normalise(t) for t in tags.get("dints", [])]
+        self._bits    = [self._normalise(t) for t in tags.get("bits",    [])]
+        self._dints   = [self._normalise(t) for t in tags.get("dints",   [])]
         self._strings = [self._normalise(t) for t in tags.get("strings", [])]
         self._bits_refresh(self._bits)
         self._dints_refresh(self._dints)
@@ -541,87 +431,87 @@ class ConfigEditor(QMainWindow):
         photos = self._config.get("photos", {})
         self._photos_watch.setText(photos.get("watch_directory", ""))
         self._photos_max.setValue(photos.get("max_photos_displayed", 200))
+        self._photos_export_limit.setValue(photos.get("photo_export_limit", 1000))
         self._photos_pattern.setText(photos.get("filename_pattern", ""))
 
         self._dirty = False
         self._status_label.setText("")
-
-        # Connect change signals after loading so they don't fire during load
         self._connect_change_signals()
 
     def _connect_change_signals(self):
-        for widget in (self._plc_ip, self._hmi_title,
-                       self._photos_watch, self._photos_pattern,
-                       self._camera_trigger_tag):
+        for w in (self._plc_ip, self._hmi_title,
+                  self._camera_trigger_tag,
+                  self._photos_pattern):
             try:
-                widget.textChanged.connect(self._mark_dirty)
+                w.textChanged.connect(self._mark_dirty)
             except RuntimeError:
                 pass
-        for widget in (self._plc_slot, self._plc_poll, self._hmi_poll,
-                       self._photos_max):
+        for w in (self._plc_slot, self._plc_poll, self._hmi_poll,
+                  self._photos_max, self._photos_export_limit):
             try:
-                widget.valueChanged.connect(self._mark_dirty)
+                w.valueChanged.connect(self._mark_dirty)
             except RuntimeError:
                 pass
-        for widget in (self._hmi_fullscreen,):
-            try:
-                widget.stateChanged.connect(self._mark_dirty)
-            except RuntimeError:
-                pass
+        try:
+            self._hmi_fullscreen.stateChanged.connect(self._mark_dirty)
+        except RuntimeError:
+            pass
 
     def collect_config(self):
-        cfg = dict(self._config)  # preserve any keys we don't edit
+        """Return a copy of the full config with edited fields applied.
 
-        cfg["plc"] = {
-            "ip_address": self._plc_ip.text().strip(),
-            "slot": self._plc_slot.value(),
-            "poll_interval_ms": self._plc_poll.value(),
-            "tags": {
-                "bits": list(self._bits),
-                "dints": list(self._dints),
-                "strings": list(self._strings),
-            },
+        Only the fields exposed in the UI are overwritten; all other keys
+        (alarms, recipes, batch_report, diagram, camera_status_tags, etc.)
+        are preserved from the last-loaded config.
+        """
+        cfg = copy.deepcopy(self._config)
+
+        # PLC — update connection + tags, keep any extra keys
+        cfg.setdefault("plc", {})
+        cfg["plc"]["ip_address"]      = self._plc_ip.text().strip()
+        cfg["plc"]["slot"]             = self._plc_slot.value()
+        cfg["plc"]["poll_interval_ms"] = self._plc_poll.value()
+        cfg["plc"].setdefault("tags", {})
+        cfg["plc"]["tags"]["bits"]    = list(self._bits)
+        cfg["plc"]["tags"]["dints"]   = list(self._dints)
+        cfg["plc"]["tags"]["strings"] = list(self._strings)
+
+        # HMI — update only what we expose; all other keys are preserved
+        cfg.setdefault("hmi", {})
+        cfg["hmi"]["title"]                   = self._hmi_title.text().strip()
+        cfg["hmi"]["fullscreen"]              = self._hmi_fullscreen.isChecked()
+        cfg["hmi"]["poll_display_interval_ms"] = self._hmi_poll.value()
+        cfg["hmi"]["camera_strip_trigger_tag"] = self._camera_trigger_tag.text().strip()
+        cfg["hmi"]["theme"] = {
+            "background": self._theme_bg.color(),
+            "accent":     self._theme_accent.color(),
+            "on_color":   self._theme_on.color(),
+            "off_color":  self._theme_off.color(),
+            "text":       self._theme_text.color(),
+            "panel_bg":   self._theme_panel.color(),
         }
 
-        cfg["hmi"] = {
-            "fullscreen": self._hmi_fullscreen.isChecked(),
-            "title": self._hmi_title.text().strip(),
-            "poll_display_interval_ms": self._hmi_poll.value(),
-            "camera_strip_trigger_tag": self._camera_trigger_tag.text().strip(),
-            "theme": {
-                "background": self._theme_bg.color(),
-                "accent": self._theme_accent.color(),
-                "on_color": self._theme_on.color(),
-                "off_color": self._theme_off.color(),
-                "text": self._theme_text.color(),
-                "panel_bg": self._theme_panel.color(),
-            },
-            # Diagram section is owned exclusively by the diagram editor — pass through unchanged.
-            "diagram": self._config.get("hmi", {}).get("diagram", {}),
-        }
-
-        cfg["photos"] = {
-            "watch_directory": self._photos_watch.text().strip(),
-            "max_photos_displayed": self._photos_max.value(),
-            "filename_pattern": self._photos_pattern.text(),
-        }
+        # Photos — update what we expose, keep photo_export_limit and other keys
+        cfg.setdefault("photos", {})
+        cfg["photos"]["watch_directory"]    = self._photos_watch.text().strip()
+        cfg["photos"]["max_photos_displayed"] = self._photos_max.value()
+        cfg["photos"]["photo_export_limit"]   = self._photos_export_limit.value()
+        cfg["photos"]["filename_pattern"]     = self._photos_pattern.text()
 
         return cfg
 
     def _write_backup(self) -> None:
-        """Copy the current config.json to backups/ with a timestamp suffix."""
-        config_path = os.path.abspath(CONFIG_PATH)
-        if not os.path.isfile(config_path):
+        if not os.path.isfile(self._config_path):
             return
-        backup_dir = os.path.join(os.path.dirname(config_path), "backups")
+        backup_dir = os.path.join(os.path.dirname(self._config_path), "backups")
         os.makedirs(backup_dir, exist_ok=True)
         ts = datetime.now().strftime("%Y-%m-%d_%H-%M-%S")
         dest = os.path.join(backup_dir, f"config_{ts}.json")
         try:
-            shutil.copy2(config_path, dest)
+            shutil.copy2(self._config_path, dest)
         except Exception as exc:
             import logging
-            logging.getLogger("hmi.config_editor").warning("Config backup failed: %s", exc)
+            logging.getLogger("hmi.config_editor").warning("Backup failed: %s", exc)
 
     def save_config(self):
         if not self._plc_ip.text().strip():
@@ -629,10 +519,8 @@ class ConfigEditor(QMainWindow):
             return
 
         self._write_backup()
-
         cfg = self.collect_config()
-        config_path = os.path.abspath(CONFIG_PATH)
-        with open(config_path, "w", encoding="utf-8") as f:
+        with open(self._config_path, "w", encoding="utf-8") as f:
             json.dump(cfg, f, indent=2)
             f.write("\n")
 
@@ -668,15 +556,20 @@ class ConfigEditor(QMainWindow):
         return entry
 
 
+# Alias so existing code that imports ConfigEditor still works
+ConfigEditor = ConfigEditorDialog
+
+
 # ---------------------------------------------------------------------------
-# Entry point
+# Entry point (standalone via edit_config.bat)
 # ---------------------------------------------------------------------------
 
 def main():
     app = QApplication(sys.argv)
     app.setStyle("Fusion")
-    window = ConfigEditor()
-    window.show()
+    dlg = ConfigEditorDialog(os.path.abspath(_DEFAULT_CONFIG_PATH))
+    dlg.setWindowTitle("HMI Config Editor")
+    dlg.show()
     sys.exit(app.exec_())
 
 
