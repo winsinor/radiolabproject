@@ -254,13 +254,12 @@ class MainWindow(QMainWindow):
 
         if self._alarm_cfg.get("enabled") and not _diagram_enabled:
             from hmi.alarm_system import AlarmBannerWidget
-            bcfg = self._alarm_cfg.get("banner", {})
             self._alarm_banner = AlarmBannerWidget(left_widget)
-            self._alarm_banner.resize(
-                bcfg.get("width", 400), bcfg.get("height", 50)
-            )
-            self._alarm_banner.move(bcfg.get("x", 10), bcfg.get("y", 10))
-            self._alarm_banner.raise_()
+            self._alarm_banner.setFixedHeight(46)
+            # Insert at top of left_layout so it sits above the PLC panel and
+            # is always visible — absolute positioning caused z-order conflicts
+            # with PLCPanel's opaque background painting.
+            left_layout.insertWidget(0, self._alarm_banner)
             self._alarm_banner.clicked.connect(self._open_alarm_dialog)
 
         content_layout.addWidget(left_widget, 1)
