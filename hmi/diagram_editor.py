@@ -1774,33 +1774,56 @@ class DiagramEditorDialog(QDialog):
         return bar
 
     def _make_palette(self) -> QWidget:
-        w = QWidget()
-        w.setFixedWidth(108)
-        w.setStyleSheet("background: #0d0d1a; border-right: 1px solid #333;")
-        lay = QVBoxLayout(w)
-        lay.setContentsMargins(8, 12, 8, 8)
-        lay.setSpacing(10)
-        lay.setAlignment(Qt.AlignTop)
+        outer = QWidget()
+        outer.setFixedWidth(116)
+        outer.setStyleSheet("background: #0d0d1a; border-right: 1px solid #333;")
+        outer_lay = QVBoxLayout(outer)
+        outer_lay.setContentsMargins(0, 0, 0, 0)
+        outer_lay.setSpacing(0)
 
         title = QLabel("Palette")
         title.setAlignment(Qt.AlignCenter)
-        title.setStyleSheet("color: #aaa; font-size: 11px; font-weight: bold;")
-        lay.addWidget(title)
+        title.setStyleSheet(
+            "color: #aaa; font-size: 11px; font-weight: bold;"
+            " padding: 8px 0 6px 0; background: #0d0d1a;"
+        )
+        outer_lay.addWidget(title)
+
+        inner = QWidget()
+        inner.setStyleSheet("background: #0d0d1a;")
+        lay = QVBoxLayout(inner)
+        lay.setContentsMargins(8, 4, 4, 8)
+        lay.setSpacing(8)
+        lay.setAlignment(Qt.AlignTop)
 
         for itype, label in [
-            (ITEM_INDICATOR,     "Indicator"),
-            (ITEM_MULTISTATE,    "Multi-State"),
-            (ITEM_BUTTON,        "Button"),
-            (ITEM_TEXT_LABEL,    "Text"),
-            (ITEM_NUMERIC,       "Numeric Display"),
-            (ITEM_NUMERIC_INPUT, "Numeric Input"),
-            (ITEM_STRING_DISPLAY,"String Display"),
+            (ITEM_INDICATOR,      "Indicator"),
+            (ITEM_MULTISTATE,     "Multi-State"),
+            (ITEM_BUTTON,         "Button"),
+            (ITEM_TEXT_LABEL,     "Text"),
+            (ITEM_NUMERIC,        "Numeric Display"),
+            (ITEM_NUMERIC_INPUT,  "Numeric Input"),
+            (ITEM_STRING_DISPLAY, "String Display"),
             (ITEM_STRING_INPUT,   "String Input"),
             (ITEM_ALARM_INDICATOR,"Alarm Indicator"),
         ]:
             lay.addWidget(PaletteItemWidget(itype, label))
         lay.addStretch()
-        return w
+
+        scroll = QScrollArea()
+        scroll.setWidget(inner)
+        scroll.setWidgetResizable(True)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        scroll.setVerticalScrollBarPolicy(Qt.ScrollBarAsNeeded)
+        scroll.setFrameShape(QScrollArea.NoFrame)
+        scroll.setStyleSheet(
+            "QScrollArea { background: #0d0d1a; border: none; }"
+            "QScrollBar:vertical { background: #0d0d1a; width: 6px; }"
+            "QScrollBar::handle:vertical { background: #444; border-radius: 3px; }"
+            "QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0; }"
+        )
+        outer_lay.addWidget(scroll, 1)
+        return outer
 
     # ── config I/O ─────────────────────────────────────────────────────────
 
