@@ -125,6 +125,13 @@ class MainWindow(QMainWindow):
             )
             self._batch_end_tag = batch_report_cfg.get("trigger_tag", "")
 
+        # Verify report output directory is writable now, not silently at report time
+        try:
+            os.makedirs(self._session_output_dir, exist_ok=True)
+        except Exception as exc:
+            logger.error("Cannot create report output directory %s: %s",
+                         self._session_output_dir, exc)
+
         # Auto-logout timer — reset on any user interaction while logged in
         self._auto_logout_timer = QTimer(self)
         self._auto_logout_timer.setSingleShot(True)
@@ -470,8 +477,10 @@ class MainWindow(QMainWindow):
     def _write_batch_report(self, manual: bool = False) -> None:
         if self._batch_formatter is None:
             if manual:
-                QMessageBox.information(
-                    self, "End Batch", "Batch reporting is not configured."
+                QMessageBox.warning(
+                    self, "End Batch",
+                    "Batch reporting is not configured.\n\n"
+                    "Open Settings → HMI Display and configure the batch report rows.",
                 )
             return
         try:
@@ -673,20 +682,27 @@ class MainWindow(QMainWindow):
             return
         if self._audit_logger:
             self._audit_logger.log(self._current_user.username, logout_reason)
+        username = self._current_user.username
         try:
             from utils.batch_report import write_session_report
             audit_entries = self._audit_logger.get_entries() if self._audit_logger else []
             path = write_session_report(
                 output_dir=self._session_output_dir,
-                username=self._current_user.username,
+                username=username,
                 login_time=self._session_login_time,
                 logout_time=datetime.now(),
                 audit_entries=audit_entries,
             )
             logger.info("Session report written: %s", path)
-        except Exception:
-            logger.exception("Failed to write session report for '%s'",
-                             self._current_user.username)
+        except Exception as exc:
+            logger.exception("Failed to write session report for '%s'", username)
+            QMessageBox.warning(
+                self,
+                "Session Report Failed",
+                f"Could not write session report for {username}:\n{exc}\n\n"
+                f"Target directory: {self._session_output_dir}\n"
+                "Check that the directory exists and is writable.",
+            )
 
     def _update_login_btn(self) -> None:
         if self._current_user is not None:
