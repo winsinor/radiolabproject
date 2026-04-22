@@ -9,11 +9,13 @@ title Machine HMI
 :: Change to the project directory
 cd /d "%~dp0"
 
-:: Use venv Python directly if it exists, otherwise fall back to system Python
+:: Use venv Python if it exists AND works; fall back to system Python otherwise.
+:: A copied venv has python.exe present but pointing to the original machine's
+:: Python install path, which won't exist here — test execution, not just presence.
+set PYTHON=python
 if exist "%~dp0.venv\Scripts\python.exe" (
-    set PYTHON="%~dp0.venv\Scripts\python.exe"
-) else (
-    set PYTHON=python
+    "%~dp0.venv\Scripts\python.exe" --version >nul 2>&1
+    if not errorlevel 1 set PYTHON="%~dp0.venv\Scripts\python.exe"
 )
 
 :retry

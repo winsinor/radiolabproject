@@ -84,14 +84,20 @@ class MainWindow(QMainWindow):
         self._alarm_prev: Dict[int, bool] = {i: False for i in range(self._alarm_count)}
         self._alarm_active_since: Dict[int, datetime] = {}
         self._alarm_popup = None
-        self._alarm_banner = None
 
         self._last_tag_values: Dict[str, Any] = {}
         self._popup = None
         self._diagram_view = None
         self._recipe_dialog = None
         self._project_root = project_root
-        self._write_callback = write_callback
+        self._raw_write_callback = write_callback
+        self._write_callback = self._audited_write
+        self._session_output_dir: str = (
+            batch_report_cfg.get("output_directory", "C:\\MachineReports")
+            if batch_report_cfg
+            else "C:\\MachineReports"
+        )
+        self._session_login_time: Optional[datetime] = None
         self._camera_strip_trigger_tag = camera_strip_trigger_tag
         self._camera_tag_prev: bool = False
         self._camera_status_tags: Dict[str, str] = camera_status_tags or {}
@@ -118,6 +124,13 @@ class MainWindow(QMainWindow):
                 rows_config=batch_report_cfg.get("rows", []),
             )
             self._batch_end_tag = batch_report_cfg.get("trigger_tag", "")
+
+        # Verify report output directory is writable now, not silently at report time
+        try:
+            os.makedirs(self._session_output_dir, exist_ok=True)
+        except Exception as exc:
+            logger.error("Cannot create report output directory %s: %s",
+                         self._session_output_dir, exc)
 
         # Auto-logout timer — reset on any user interaction while logged in
         self._auto_logout_timer = QTimer(self)
@@ -211,6 +224,8 @@ class MainWindow(QMainWindow):
 
         root_layout.addLayout(header)
 
+        _diagram_enabled = bool(diagram_cfg and diagram_cfg.get("enabled", False))
+
         # ── Main content ────────────────────────────────────────────────
         content_layout = QHBoxLayout()
         content_layout.setSpacing(8)
@@ -220,7 +235,6 @@ class MainWindow(QMainWindow):
         left_layout.setContentsMargins(0, 0, 0, 0)
         left_layout.setSpacing(8)
 
-        _diagram_enabled = bool(diagram_cfg and diagram_cfg.get("enabled", False))
         if _diagram_enabled:
             try:
                 from hmi.diagram_view import DiagramView
@@ -229,15 +243,15 @@ class MainWindow(QMainWindow):
                 self._diagram_view = DiagramView(
                     diagram_cfg=_dcfg,
                     theme=theme or {},
-                    write_callback=write_callback,
+                    write_callback=self._write_callback,
                     project_root=project_root,
                     parent=left_widget,
                 )
-                if self._diagram_view._alarm_banner is not None:
-                    self._diagram_view._alarm_banner.clicked.connect(
-                        self._open_alarm_dialog
-                    )
                 left_layout.addWidget(self._diagram_view, 1)
+                _ai = self._diagram_view._alarm_indicator
+                if _ai is not None:
+                    _ai.clicked.connect(self._open_alarm_dialog)
+                    _ai.alarm_activated.connect(self._open_alarm_dialog)
                 logger.info("DiagramView added to layout")
             except Exception as exc:
                 logger.error("Failed to create DiagramView: %s", exc)
@@ -247,20 +261,10 @@ class MainWindow(QMainWindow):
             bit_dicts=bit_dicts,
             dint_dicts=dint_dicts,
             string_dicts=string_dicts,
-            write_callback=write_callback,
+            write_callback=self._write_callback,
             project_root=project_root,
         )
         left_layout.addWidget(self._plc_panel, 0 if self._diagram_view else 1)
-
-        if self._alarm_cfg.get("enabled") and not _diagram_enabled:
-            from hmi.alarm_system import AlarmBannerWidget
-            self._alarm_banner = AlarmBannerWidget(left_widget)
-            self._alarm_banner.setFixedHeight(46)
-            # Insert at top of left_layout so it sits above the PLC panel and
-            # is always visible — absolute positioning caused z-order conflicts
-            # with PLCPanel's opaque background painting.
-            left_layout.insertWidget(0, self._alarm_banner)
-            self._alarm_banner.clicked.connect(self._open_alarm_dialog)
 
         content_layout.addWidget(left_widget, 1)
 
@@ -370,11 +374,10 @@ class MainWindow(QMainWindow):
 
         events = self._build_alarm_events(tag_values)
 
-        banner = self._alarm_banner
-        if banner is None and self._diagram_view is not None:
-            banner = getattr(self._diagram_view, "_alarm_banner", None)
-        if banner is not None:
-            banner.update_alarms(events)
+        if self._diagram_view is not None:
+            ai = getattr(self._diagram_view, "_alarm_indicator", None)
+            if ai is not None:
+                ai.update_alarms(events)
 
         if self._alarm_popup is not None and self._alarm_popup.isVisible():
             self._alarm_popup.refresh(events)
@@ -474,8 +477,10 @@ class MainWindow(QMainWindow):
     def _write_batch_report(self, manual: bool = False) -> None:
         if self._batch_formatter is None:
             if manual:
-                QMessageBox.information(
-                    self, "End Batch", "Batch reporting is not configured."
+                QMessageBox.warning(
+                    self, "End Batch",
+                    "Batch reporting is not configured.\n\n"
+                    "Open Settings → HMI Display and configure the batch report rows.",
                 )
             return
         try:
@@ -602,6 +607,11 @@ class MainWindow(QMainWindow):
                 role=Role.ADMIN,
             )
             self._current_user = bypass_user
+            self._session_login_time = datetime.now()
+            if self._audit_logger:
+                self._audit_logger.clear()
+                self._audit_logger.log(bypass_user.username, "Login",
+                                       field="role", new_value="Admin (bypass)")
             self._update_login_btn()
             self._reset_auto_logout_timer()
             logger.warning("Bypass login used by '%s'", bypass_user.username)
@@ -617,28 +627,31 @@ class MainWindow(QMainWindow):
             return False
 
         self._current_user = user
+        self._session_login_time = datetime.now()
+        if self._audit_logger:
+            self._audit_logger.clear()
+            self._audit_logger.log(user.username, "Login",
+                                   field="role", new_value=user.role_name)
         self._update_login_btn()
         self._reset_auto_logout_timer()
         logger.info("User '%s' logged in (role: %s)", user.username, user.role_name)
-        if self._audit_logger:
-            self._audit_logger.log(user.username, "Login")
         return True
 
     def _logout(self) -> None:
         if self._current_user:
             logger.info("User '%s' logged out", self._current_user.username)
-            if self._audit_logger:
-                self._audit_logger.log(self._current_user.username, "Logout")
+            self._write_session_report("Logout")
         self._current_user = None
+        self._session_login_time = None
         self._auto_logout_timer.stop()
         self._update_login_btn()
 
     def _auto_logout(self) -> None:
         if self._current_user is not None:
             logger.info("Auto-logout: '%s'", self._current_user.username)
-            if self._audit_logger:
-                self._audit_logger.log(self._current_user.username, "Auto-logout")
+            self._write_session_report("Auto-logout")
             self._current_user = None
+            self._session_login_time = None
             self._update_login_btn()
 
     def _reset_auto_logout_timer(self) -> None:
@@ -648,6 +661,48 @@ class MainWindow(QMainWindow):
             else 300_000
         )
         self._auto_logout_timer.start(timeout_ms)
+
+    def _audited_write(self, tag: str, value: Any) -> bool:
+        """Write a PLC tag and record a before/after audit entry if a user is logged in."""
+        old_val = self._last_tag_values.get(tag, "")
+        ok = self._raw_write_callback(tag, value)
+        if ok and self._audit_logger and self._current_user:
+            self._audit_logger.log(
+                self._current_user.username,
+                "Write",
+                field=tag,
+                old_value=str(old_val),
+                new_value=str(value),
+            )
+        return ok
+
+    def _write_session_report(self, logout_reason: str = "Logout") -> None:
+        """Append a Logout entry and flush the audit trail to C:/MachineReports."""
+        if self._current_user is None or self._session_login_time is None:
+            return
+        if self._audit_logger:
+            self._audit_logger.log(self._current_user.username, logout_reason)
+        username = self._current_user.username
+        try:
+            from utils.batch_report import write_session_report
+            audit_entries = self._audit_logger.get_entries() if self._audit_logger else []
+            path = write_session_report(
+                output_dir=self._session_output_dir,
+                username=username,
+                login_time=self._session_login_time,
+                logout_time=datetime.now(),
+                audit_entries=audit_entries,
+            )
+            logger.info("Session report written: %s", path)
+        except Exception as exc:
+            logger.exception("Failed to write session report for '%s'", username)
+            QMessageBox.warning(
+                self,
+                "Session Report Failed",
+                f"Could not write session report for {username}:\n{exc}\n\n"
+                f"Target directory: {self._session_output_dir}\n"
+                "Check that the directory exists and is writable.",
+            )
 
     def _update_login_btn(self) -> None:
         if self._current_user is not None:

@@ -56,8 +56,8 @@ ITEM_NUMERIC        = "numeric_display"
 ITEM_MULTISTATE     = "multistate_indicator"
 ITEM_NUMERIC_INPUT  = "numeric_input"
 ITEM_STRING_DISPLAY = "string_display"
-ITEM_STRING_INPUT   = "string_input"
-ITEM_ALARM_BANNER   = "alarm_banner"
+ITEM_STRING_INPUT    = "string_input"
+ITEM_ALARM_INDICATOR = "alarm_indicator"
 PALETTE_MIME        = "application/x-diagram-palette"
 
 # Editor-only "_" prefixed keys are stripped when writing to config.json
@@ -132,11 +132,6 @@ _DEFAULT_STRING_DISPLAY: dict = {
     "color": "#00e5ff",
     "bg_color": "#0a0a1a",
 }
-_DEFAULT_ALARM_BANNER: dict = {
-    "type": ITEM_ALARM_BANNER,
-    "x": 10, "y": 10,
-    "width": 400, "height": 50,
-}
 _DEFAULT_STRING_INPUT: dict = {
     "type": ITEM_STRING_INPUT,
     "write_tag": "",
@@ -147,6 +142,11 @@ _DEFAULT_STRING_INPUT: dict = {
     "font_size": 14,
     "color": "#00e5ff",
     "bg_color": "#0a0a1a",
+}
+_DEFAULT_ALARM_INDICATOR: dict = {
+    "type": ITEM_ALARM_INDICATOR,
+    "x": 10, "y": 10,
+    "width": 300, "height": 60,
 }
 
 
@@ -338,40 +338,6 @@ class ButtonOverlay(OverlayItem):
         painter.setFont(f)
         painter.setPen(QColor(self.cfg.get("text_color", "#ffffff")))
         painter.drawText(self.rect(), Qt.AlignCenter, self.cfg.get("label", "Button"))
-        self._paint_selection_border(painter)
-
-
-class AlarmBannerOverlay(OverlayItem):
-    """Draggable rectangle representing the alarm banner position."""
-
-    def __init__(self, cfg: dict, parent: QWidget):
-        super().__init__(cfg, parent)
-        self._refresh_geometry()
-
-    def _sync_pos_to_cfg(self) -> None:
-        scale = self._get_scale()
-        self.cfg["x"] = round(self.x() / scale)
-        self.cfg["y"] = round(self.y() / scale)
-
-    def _refresh_geometry(self) -> None:
-        scale = self._get_scale()
-        self.resize(round(self.cfg.get("width", 400) * scale),
-                    round(self.cfg.get("height", 50) * scale))
-        self.move(round(self.cfg.get("x", 10) * scale),
-                  round(self.cfg.get("y", 10) * scale))
-
-    def paintEvent(self, _event) -> None:
-        painter = QPainter(self)
-        painter.setRenderHint(QPainter.Antialiasing)
-        painter.setBrush(QBrush(QColor("#1a0000")))
-        painter.setPen(QPen(QColor("#ef5350"), 3))
-        painter.drawRoundedRect(2, 2, self.width() - 4, self.height() - 4, 4, 4)
-        f = QFont()
-        f.setPointSize(max(7, round(10 * self._get_scale())))
-        f.setBold(True)
-        painter.setFont(f)
-        painter.setPen(QColor("#ffcdd2"))
-        painter.drawText(self.rect(), Qt.AlignCenter, "⚠  ALARM BANNER")
         self._paint_selection_border(painter)
 
 
@@ -734,6 +700,40 @@ class StringInputOverlay(OverlayItem):
         self._paint_selection_border(painter)
 
 
+class AlarmIndicatorOverlay(OverlayItem):
+    """Draggable rectangle representing the alarm indicator widget on the diagram."""
+
+    def __init__(self, cfg: dict, parent: QWidget):
+        super().__init__(cfg, parent)
+        self._refresh_geometry()
+
+    def _sync_pos_to_cfg(self) -> None:
+        scale = self._get_scale()
+        self.cfg["x"] = round(self.x() / scale)
+        self.cfg["y"] = round(self.y() / scale)
+
+    def _refresh_geometry(self) -> None:
+        scale = self._get_scale()
+        self.resize(round(self.cfg.get("width", 300) * scale),
+                    round(self.cfg.get("height", 60) * scale))
+        self.move(round(self.cfg.get("x", 10) * scale),
+                  round(self.cfg.get("y", 10) * scale))
+
+    def paintEvent(self, _event) -> None:
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.Antialiasing)
+        painter.setBrush(QBrush(QColor("#0a2010")))
+        painter.setPen(QPen(QColor("#388e3c"), 2))
+        painter.drawRoundedRect(2, 2, self.width() - 4, self.height() - 4, 4, 4)
+        f = QFont()
+        f.setPointSize(max(7, round(9 * self._get_scale())))
+        f.setBold(True)
+        painter.setFont(f)
+        painter.setPen(QColor("#a5d6a7"))
+        painter.drawText(self.rect(), Qt.AlignCenter, "✓  ALARM INDICATOR")
+        self._paint_selection_border(painter)
+
+
 # ─────────────────────────────────────────────────────────────────────────────
 # Palette
 # ─────────────────────────────────────────────────────────────────────────────
@@ -831,16 +831,16 @@ class _PaletteIcon(QWidget):
             f2.setPointSize(7)
             p.setFont(f2)
             p.drawText(QRect(w - 14, h // 4 + 2, 12, 12), Qt.AlignRight | Qt.AlignTop, "✎")
-        elif self._type == ITEM_ALARM_BANNER:
-            p.setBrush(QBrush(QColor("#3a0000")))
-            p.setPen(QPen(QColor("#ef5350"), 2))
+        elif self._type == ITEM_ALARM_INDICATOR:
+            p.setBrush(QBrush(QColor("#0a2010")))
+            p.setPen(QPen(QColor("#388e3c"), 2))
             p.drawRoundedRect(3, h // 3, w - 6, h // 3, 3, 3)
-            p.setPen(QColor("#ffcdd2"))
+            p.setPen(QColor("#a5d6a7"))
             f = QFont()
             f.setPointSize(7)
             f.setBold(True)
             p.setFont(f)
-            p.drawText(QRect(3, h // 3, w - 6, h // 3), Qt.AlignCenter, "⚠ ALM")
+            p.drawText(QRect(3, h // 3, w - 6, h // 3), Qt.AlignCenter, "ALM")
 
 
 class PaletteItemWidget(QFrame):
@@ -1118,15 +1118,14 @@ class EditorCanvas(QWidget):
             cfg["x"] = round((x - cfg["width"]  * s / 2) / s)
             cfg["y"] = round((y - cfg["height"] * s / 2) / s)
             overlay = StringInputOverlay(cfg, self)
-        elif item_type == ITEM_ALARM_BANNER:
-            # Only one alarm banner allowed — remove any existing one first
+        elif item_type == ITEM_ALARM_INDICATOR:
             for existing in list(self._overlays):
-                if existing.cfg.get("type") == ITEM_ALARM_BANNER:
+                if existing.cfg.get("type") == ITEM_ALARM_INDICATOR:
                     self.remove_overlay(existing)
-            cfg = copy.deepcopy(_DEFAULT_ALARM_BANNER)
+            cfg = copy.deepcopy(_DEFAULT_ALARM_INDICATOR)
             cfg["x"] = round((x - cfg["width"]  * s / 2) / s)
             cfg["y"] = round((y - cfg["height"] * s / 2) / s)
-            overlay = AlarmBannerOverlay(cfg, self)
+            overlay = AlarmIndicatorOverlay(cfg, self)
         else:
             return
         self.add_overlay(overlay)
@@ -1782,8 +1781,8 @@ class DiagramEditorDialog(QDialog):
             (ITEM_NUMERIC,       "Numeric Display"),
             (ITEM_NUMERIC_INPUT, "Numeric Input"),
             (ITEM_STRING_DISPLAY,"String Display"),
-            (ITEM_STRING_INPUT,  "String Input"),
-            (ITEM_ALARM_BANNER,  "Alarm Banner"),
+            (ITEM_STRING_INPUT,   "String Input"),
+            (ITEM_ALARM_INDICATOR,"Alarm Indicator"),
         ]:
             lay.addWidget(PaletteItemWidget(itype, label))
         lay.addStretch()
@@ -1856,11 +1855,11 @@ class DiagramEditorDialog(QDialog):
             c["type"] = ITEM_STRING_INPUT
             self._canvas.add_overlay(StringInputOverlay(c, self._canvas))
 
-        alarm_banner = cfg.get("hmi", {}).get("alarms", {}).get("banner")
-        if alarm_banner:
-            c = dict(alarm_banner)
-            c["type"] = ITEM_ALARM_BANNER
-            self._canvas.add_overlay(AlarmBannerOverlay(c, self._canvas))
+        alarm_ind = diagram.get("alarm_indicator")
+        if alarm_ind:
+            c = copy.deepcopy(alarm_ind)
+            c["type"] = ITEM_ALARM_INDICATOR
+            self._canvas.add_overlay(AlarmIndicatorOverlay(c, self._canvas))
 
         self._dirty_lbl.setText("")
 
@@ -1898,7 +1897,7 @@ class DiagramEditorDialog(QDialog):
         indicators, buttons, text_labels, numeric_displays, multistate_indicators = \
             [], [], [], [], []
         numeric_inputs, string_displays, string_inputs = [], [], []
-        alarm_banner_cfg = None
+        alarm_indicator_cfg = None
         for ov in self._canvas.get_overlays():
             # Strip editor-only "_" keys and the "type" sentinel before saving
             c = {k: v for k, v in ov.cfg.items()
@@ -1920,8 +1919,8 @@ class DiagramEditorDialog(QDialog):
                 string_displays.append(c)
             elif t == ITEM_STRING_INPUT:
                 string_inputs.append(c)
-            elif t == ITEM_ALARM_BANNER:
-                alarm_banner_cfg = c
+            elif t == ITEM_ALARM_INDICATOR:
+                alarm_indicator_cfg = c
 
         d["indicators"]            = indicators
         d["buttons"]               = buttons
@@ -1931,10 +1930,10 @@ class DiagramEditorDialog(QDialog):
         d["numeric_inputs"]        = numeric_inputs
         d["string_displays"]       = string_displays
         d["string_inputs"]         = string_inputs
-
-        # Alarm banner position lives in hmi.alarms.banner (not the diagram arrays)
-        if alarm_banner_cfg is not None:
-            on_disk.setdefault("hmi", {}).setdefault("alarms", {})["banner"] = alarm_banner_cfg
+        if alarm_indicator_cfg is not None:
+            d["alarm_indicator"] = alarm_indicator_cfg
+        else:
+            d.pop("alarm_indicator", None)
 
         try:
             with open(self._config_path, "w", encoding="utf-8") as f:
@@ -1954,83 +1953,19 @@ class DiagramEditorDialog(QDialog):
                                  f"Could not write config.json:\n{exc}")
 
     def _open_settings(self) -> None:
-        """Open a small dialog for editing general config settings."""
+        """Open the full HMI config editor dialog."""
+        import sys as _sys
+        tools_dir = os.path.join(self._project_root, "tools")
+        if tools_dir not in _sys.path:
+            _sys.path.insert(0, tools_dir)
         try:
-            with open(self._config_path, "r", encoding="utf-8") as f:
-                cfg = json.load(f)
+            from config_editor import ConfigEditorDialog
         except Exception as exc:
-            QMessageBox.warning(self, "Load Error", f"Could not read config.json:\n{exc}")
+            QMessageBox.critical(self, "Import Error",
+                                 f"Could not load config editor:\n{exc}")
             return
-
-        current_limit = cfg.get("photos", {}).get("photo_export_limit", 1000)
-
-        dlg = QDialog(self)
-        dlg.setWindowTitle("HMI Settings")
-        dlg.setWindowFlags(dlg.windowFlags() & ~Qt.WindowContextHelpButtonHint)
-        dlg.setMinimumWidth(320)
-        layout = QVBoxLayout(dlg)
-        layout.setSpacing(12)
-        layout.setContentsMargins(16, 16, 16, 16)
-
-        form = QFormLayout()
-        form.setSpacing(8)
-
-        spin = QSpinBox()
-        spin.setRange(1, 100000)
-        spin.setValue(current_limit)
-        spin.setSuffix("  photos")
-        spin.setToolTip(
-            "Maximum number of photos included in a single export.\n"
-            "CSVs are always exported in full regardless of this limit.\n"
-            "Increase this value to export more photos at once."
-        )
-        form.addRow("Photo export limit:", spin)
-        layout.addLayout(form)
-
-        note = QLabel(
-            "Changes take effect immediately when the\n"
-            "Export dialog is next opened."
-        )
-        note.setStyleSheet("color: #888; font-size: 10px;")
-        layout.addWidget(note)
-
-        btn_row = QHBoxLayout()
-        btn_row.addStretch()
-        ok_btn = QPushButton("Save")
-        ok_btn.setDefault(True)
-        cancel_btn = QPushButton("Cancel")
-        ok_btn.clicked.connect(dlg.accept)
-        cancel_btn.clicked.connect(dlg.reject)
-        btn_row.addWidget(ok_btn)
-        btn_row.addWidget(cancel_btn)
-        layout.addLayout(btn_row)
-
-        if dlg.exec_() != QDialog.Accepted:
-            return
-
-        new_limit = spin.value()
-        if new_limit == current_limit:
-            return
-
-        try:
-            with open(self._config_path, "r", encoding="utf-8") as f:
-                on_disk = json.load(f)
-        except Exception as exc:
-            QMessageBox.critical(self, "Save Error", f"Could not read config.json:\n{exc}")
-            return
-
-        self._write_backup()
-        on_disk.setdefault("photos", {})["photo_export_limit"] = new_limit
-        try:
-            with open(self._config_path, "w", encoding="utf-8") as f:
-                json.dump(on_disk, f, indent=2)
-            QMessageBox.information(
-                self, "Saved",
-                f"Photo export limit updated to {new_limit}.\n"
-                "Restart the HMI to apply."
-            )
-        except Exception as exc:
-            QMessageBox.critical(self, "Save Error", f"Could not write config.json:\n{exc}")
+        dlg = ConfigEditorDialog(self._config_path, parent=self)
+        dlg.exec_()
 
     def _exit_to_desktop(self) -> None:
         """Close the HMI entirely and return to the Windows desktop."""
