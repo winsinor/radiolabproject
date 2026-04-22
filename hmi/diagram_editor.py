@@ -147,6 +147,9 @@ _DEFAULT_ALARM_INDICATOR: dict = {
     "type": ITEM_ALARM_INDICATOR,
     "x": 10, "y": 10,
     "width": 300, "height": 60,
+    "bit_tag": "Program:MainProgram.Alarm",
+    "description_tag": "Program:MainProgram.AlarmDescription",
+    "count": 50,
 }
 
 
@@ -1346,6 +1349,17 @@ class PropertiesPanel(QWidget):
             self._row_color("color",    "Color:",        cfg.get("color",    "#00e5ff"))
             self._row_color("bg_color", "Background:",   cfg.get("bg_color", "#0a0a1a"))
             self._row_bool("locked",    "Lock Position:", cfg.get("locked", False))
+            self.convert_btn.hide()
+
+        elif t == ITEM_ALARM_INDICATOR:
+            self._row_str("bit_tag",         "Alarm Bit Tag:",   cfg.get("bit_tag",         "Program:MainProgram.Alarm"))
+            self._row_str("description_tag", "Description Tag:", cfg.get("description_tag", "Program:MainProgram.AlarmDescription"))
+            self._row_int("count",           "Alarm Count:",     cfg.get("count",           50))
+            self._row_int("x",               "X:",               cfg.get("x",    10))
+            self._row_int("y",               "Y:",               cfg.get("y",    10))
+            self._row_int("width",           "Width:",           cfg.get("width",  300))
+            self._row_int("height",          "Height:",          cfg.get("height",  60))
+            self._row_bool("locked",         "Lock Position:",   cfg.get("locked", False))
             self.convert_btn.hide()
 
         else:

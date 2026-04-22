@@ -176,8 +176,18 @@ def main() -> None:
             if t and t not in string_names:
                 string_names.append(t)
 
-    # Alarm bits and description strings
+    # Alarm bits and description strings.
+    # Tags can be set either in hmi.alarms (legacy) or directly on the
+    # diagram's alarm_indicator object.  The diagram object takes precedence
+    # when its bit_tag field is non-empty.
     alarm_cfg = hmi_cfg.get("alarms", {})
+    _ai_cfg = diagram_cfg.get("alarm_indicator", {})
+    if _ai_cfg.get("bit_tag"):
+        alarm_cfg = dict(alarm_cfg)
+        alarm_cfg["bit_tag"]         = _ai_cfg["bit_tag"]
+        alarm_cfg["description_tag"] = _ai_cfg.get("description_tag",
+                                                    alarm_cfg.get("description_tag", ""))
+        alarm_cfg["count"]           = _ai_cfg.get("count", alarm_cfg.get("count", 50))
     if alarm_cfg.get("enabled"):
         _base_bit = alarm_cfg.get("bit_tag", "Program:MainProgram.Alarm")
         _base_str = alarm_cfg.get("description_tag", "Program:MainProgram.AlarmDescription")
