@@ -5,12 +5,58 @@ UserAdminDialog — CRUD interface for user accounts (Admin role required).
 from PyQt5.QtCore import Qt
 from PyQt5.QtWidgets import (
     QComboBox, QDialog, QFormLayout, QHBoxLayout, QHeaderView, QLabel,
-    QLineEdit, QMessageBox, QPushButton, QSpinBox, QTableWidget,
+    QMessageBox, QPushButton, QSpinBox, QTableWidget,
     QTableWidgetItem, QVBoxLayout,
 )
 
 from utils.user_manager import Role, UserManager
 
+
+# ── Shared helpers for tap-to-type fields ────────────────────────────────────
+
+def _empty_style() -> str:
+    return (
+        "QPushButton { background: #0a0a1a; color: #555;"
+        " border: 1px solid #333; border-radius: 4px;"
+        " text-align: left; padding-left: 12px; font-size: 13px; }"
+        "QPushButton:pressed { border-color: #00bcd4; }"
+    )
+
+
+def _filled_style() -> str:
+    return (
+        "QPushButton { background: #0a0a1a; color: #e0e0e0;"
+        " border: 1px solid #445; border-radius: 4px;"
+        " text-align: left; padding-left: 12px; font-size: 13px; }"
+        "QPushButton:pressed { border-color: #00bcd4; }"
+    )
+
+
+def _make_field_btn(placeholder: str, height: int = 48) -> QPushButton:
+    btn = QPushButton(placeholder)
+    btn.setMinimumHeight(height)
+    btn.setStyleSheet(_empty_style())
+    return btn
+
+
+def _open_keyboard(parent, btn: QPushButton, current: str,
+                   label: str, mask: bool = False) -> str:
+    """Open VirtualKeyboardDialog and update btn. Returns new value."""
+    from hmi.virtual_keyboard import VirtualKeyboardDialog
+    dlg = VirtualKeyboardDialog(label, current, parent=parent, mask_display=mask)
+    dlg.setStyleSheet(parent.styleSheet())
+    if dlg.exec_() == QDialog.Accepted:
+        current = dlg.result_value() or ""
+    if current:
+        btn.setText("●" * len(current) if mask else current)
+        btn.setStyleSheet(_filled_style())
+    else:
+        btn.setText(f"Tap to enter {label.lower()}")
+        btn.setStyleSheet(_empty_style())
+    return current
+
+
+# ── Main dialog ───────────────────────────────────────────────────────────────
 
 class UserAdminDialog(QDialog):
     def __init__(self, user_manager: UserManager, parent=None):
@@ -20,7 +66,6 @@ class UserAdminDialog(QDialog):
         self.setMinimumSize(620, 460)
         self.setModal(True)
 
-        # ---- Table ----
         self._table = QTableWidget()
         self._table.setColumnCount(3)
         self._table.setHorizontalHeaderLabels(["Username", "Role", "Created"])
@@ -33,7 +78,6 @@ class UserAdminDialog(QDialog):
         hdr.setSectionResizeMode(1, QHeaderView.ResizeToContents)
         hdr.setSectionResizeMode(2, QHeaderView.ResizeToContents)
 
-        # ---- Action buttons ----
         add_btn = QPushButton("Add User")
         add_btn.setMinimumHeight(44)
         add_btn.clicked.connect(self._add_user)
@@ -57,7 +101,6 @@ class UserAdminDialog(QDialog):
         btn_row.addWidget(self._role_btn)
         btn_row.addStretch()
 
-        # ---- Auto-logout setting ----
         self._logout_spin = QSpinBox()
         self._logout_spin.setRange(60, 3600)
         self._logout_spin.setSingleStep(60)
@@ -88,8 +131,6 @@ class UserAdminDialog(QDialog):
         layout.addWidget(close_btn, 0, Qt.AlignRight)
 
         self._refresh_table()
-
-    # ------------------------------------------------------------------
 
     def _refresh_table(self) -> None:
         users = self._um.get_all_users()
@@ -159,33 +200,27 @@ class _UserFormDialog(QDialog):
         self._um = user_manager
         self.setWindowTitle("Add User")
         self.setModal(True)
-        self.setMinimumWidth(320)
+        self.setMinimumWidth(400)
 
-        self._user_edit = QLineEdit()
-        self._user_edit.setMinimumHeight(48)
-        self._user_edit.setPlaceholderText("Username")
+        self._username_value = ""
+        self._pw_value = ""
+        self._pw2_value = ""
 
-        self._pw_edit = QLineEdit()
-        self._pw_edit.setMinimumHeight(48)
-        self._pw_edit.setEchoMode(QLineEdit.Password)
-        self._pw_edit.setPlaceholderText("Password (8–32 chars)")
+        lbl_style = "font-size: 11px; color: #888;"
 
-        self._pw2_edit = QLineEdit()
-        self._pw2_edit.setMinimumHeight(48)
-        self._pw2_edit.setEchoMode(QLineEdit.Password)
-        self._pw2_edit.setPlaceholderText("Confirm password")
+        self._user_btn = _make_field_btn("Tap to enter username")
+        self._user_btn.clicked.connect(self._enter_username)
+
+        self._pw_btn = _make_field_btn("Tap to enter password")
+        self._pw_btn.clicked.connect(self._enter_password)
+
+        self._pw2_btn = _make_field_btn("Tap to confirm password")
+        self._pw2_btn.clicked.connect(self._enter_confirm)
 
         self._role_combo = QComboBox()
         self._role_combo.setMinimumHeight(48)
         for name in Role.all_names():
             self._role_combo.addItem(name)
-
-        form = QFormLayout()
-        form.setRowWrapPolicy(QFormLayout.WrapAllRows)
-        form.addRow("Username:", self._user_edit)
-        form.addRow("Password:", self._pw_edit)
-        form.addRow("Confirm:", self._pw2_edit)
-        form.addRow("Role:", self._role_combo)
 
         create_btn = QPushButton("Create")
         create_btn.setMinimumHeight(48)
@@ -203,17 +238,47 @@ class _UserFormDialog(QDialog):
         btn_row.addWidget(create_btn)
 
         layout = QVBoxLayout(self)
-        layout.setSpacing(10)
-        layout.addLayout(form)
+        layout.setSpacing(6)
+        layout.setContentsMargins(16, 16, 16, 16)
+
+        def lbl(text):
+            l = QLabel(text)
+            l.setStyleSheet(lbl_style)
+            return l
+
+        layout.addWidget(lbl("Username"))
+        layout.addWidget(self._user_btn)
+        layout.addSpacing(4)
+        layout.addWidget(lbl("Password  (8–32 chars)"))
+        layout.addWidget(self._pw_btn)
+        layout.addSpacing(4)
+        layout.addWidget(lbl("Confirm Password"))
+        layout.addWidget(self._pw2_btn)
+        layout.addSpacing(4)
+        layout.addWidget(lbl("Role"))
+        layout.addWidget(self._role_combo)
+        layout.addSpacing(8)
         layout.addLayout(btn_row)
 
+    def _enter_username(self) -> None:
+        self._username_value = _open_keyboard(
+            self, self._user_btn, self._username_value, "Username")
+
+    def _enter_password(self) -> None:
+        self._pw_value = _open_keyboard(
+            self, self._pw_btn, self._pw_value, "Password", mask=True)
+
+    def _enter_confirm(self) -> None:
+        self._pw2_value = _open_keyboard(
+            self, self._pw2_btn, self._pw2_value, "Confirm Password", mask=True)
+
     def _create(self) -> None:
-        pw = self._pw_edit.text()
-        if pw != self._pw2_edit.text():
+        if self._pw_value != self._pw2_value:
             QMessageBox.warning(self, "Add User", "Passwords do not match.")
             return
         err = self._um.add_user(
-            self._user_edit.text().strip(), pw, self._role_combo.currentIndex()
+            self._username_value.strip(), self._pw_value,
+            self._role_combo.currentIndex()
         )
         if err:
             QMessageBox.warning(self, "Add User", err)
@@ -228,22 +293,18 @@ class _PasswordDialog(QDialog):
         self._username = username
         self.setWindowTitle(f"Change Password — {username}")
         self.setModal(True)
-        self.setMinimumWidth(320)
+        self.setMinimumWidth(400)
 
-        self._pw_edit = QLineEdit()
-        self._pw_edit.setMinimumHeight(48)
-        self._pw_edit.setEchoMode(QLineEdit.Password)
-        self._pw_edit.setPlaceholderText("New password (8–32 chars)")
+        self._pw_value = ""
+        self._pw2_value = ""
 
-        self._pw2_edit = QLineEdit()
-        self._pw2_edit.setMinimumHeight(48)
-        self._pw2_edit.setEchoMode(QLineEdit.Password)
-        self._pw2_edit.setPlaceholderText("Confirm new password")
+        lbl_style = "font-size: 11px; color: #888;"
 
-        form = QFormLayout()
-        form.setRowWrapPolicy(QFormLayout.WrapAllRows)
-        form.addRow("New Password:", self._pw_edit)
-        form.addRow("Confirm:", self._pw2_edit)
+        self._pw_btn = _make_field_btn("Tap to enter new password")
+        self._pw_btn.clicked.connect(self._enter_password)
+
+        self._pw2_btn = _make_field_btn("Tap to confirm new password")
+        self._pw2_btn.clicked.connect(self._enter_confirm)
 
         save_btn = QPushButton("Save")
         save_btn.setMinimumHeight(48)
@@ -261,16 +322,35 @@ class _PasswordDialog(QDialog):
         btn_row.addWidget(save_btn)
 
         layout = QVBoxLayout(self)
-        layout.setSpacing(10)
-        layout.addLayout(form)
+        layout.setSpacing(6)
+        layout.setContentsMargins(16, 16, 16, 16)
+
+        def lbl(text):
+            l = QLabel(text)
+            l.setStyleSheet(lbl_style)
+            return l
+
+        layout.addWidget(lbl("New Password  (8–32 chars)"))
+        layout.addWidget(self._pw_btn)
+        layout.addSpacing(4)
+        layout.addWidget(lbl("Confirm New Password"))
+        layout.addWidget(self._pw2_btn)
+        layout.addSpacing(8)
         layout.addLayout(btn_row)
 
+    def _enter_password(self) -> None:
+        self._pw_value = _open_keyboard(
+            self, self._pw_btn, self._pw_value, "New Password", mask=True)
+
+    def _enter_confirm(self) -> None:
+        self._pw2_value = _open_keyboard(
+            self, self._pw2_btn, self._pw2_value, "Confirm Password", mask=True)
+
     def _save(self) -> None:
-        pw = self._pw_edit.text()
-        if pw != self._pw2_edit.text():
+        if self._pw_value != self._pw2_value:
             QMessageBox.warning(self, "Change Password", "Passwords do not match.")
             return
-        err = self._um.set_password(self._username, pw)
+        err = self._um.set_password(self._username, self._pw_value)
         if err:
             QMessageBox.warning(self, "Change Password", err)
         else:
