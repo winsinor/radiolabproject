@@ -369,11 +369,9 @@ class DiagramView(QWidget):
 
         # Alarm indicator — free-positioned child widget
         self._alarm_indicator = None
-        _alarm_cfg = diagram_cfg.get("_alarm_cfg", {})
-        if self._alarm_indicator_cfg and _alarm_cfg.get("enabled"):
+        if self._alarm_indicator_cfg:
             from hmi.alarm_system import AlarmIndicatorWidget
             self._alarm_indicator = AlarmIndicatorWidget(self)
-            self._alarm_indicator.raise_()
 
         # Build button widgets (positioned by _reposition_buttons)
         self._build_buttons()
