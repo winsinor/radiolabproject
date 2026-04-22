@@ -7,3 +7,7 @@ dist/
 build/
 .env
 *.log
+batch_state.json
+users.json
+backups/
+logs/
