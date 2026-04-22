@@ -61,6 +61,10 @@ class AlarmIndicatorWidget(QWidget):
         self._events: List[AlarmEvent] = []
         self._flash_on = True
 
+        # Block the global QWidget { background-color: ... } rule from painting
+        # an opaque rect over our custom rounded-rect paintEvent.
+        self.setStyleSheet("AlarmIndicatorWidget { background: transparent; }")
+
         self._flash_timer = QTimer(self)
         self._flash_timer.setInterval(500)
         self._flash_timer.timeout.connect(self._tick_flash)
@@ -112,6 +116,7 @@ class AlarmIndicatorWidget(QWidget):
         self.update()
 
     def paintEvent(self, event) -> None:
+        super().paintEvent(event)  # let Qt clear/style the background first
         active = bool(self._events)
         bg     = self._BG_ALARM    if active else self._BG_OK
         border = self._BORDER_ALARM if active else self._BORDER_OK

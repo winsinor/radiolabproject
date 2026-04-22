@@ -379,6 +379,11 @@ class DiagramView(QWidget):
         self._build_buttons()
         self._build_input_buttons()
 
+        # Re-raise after all child button widgets are created so the indicator
+        # stays on top regardless of child creation order.
+        if self._alarm_indicator is not None:
+            self._alarm_indicator.raise_()
+
         self.setAttribute(Qt.WA_OpaquePaintEvent, False)
 
     # ------------------------------------------------------------------
