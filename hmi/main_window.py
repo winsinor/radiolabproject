@@ -81,8 +81,7 @@ class MainWindow(QMainWindow):
         self._alarm_count: int = self._alarm_cfg.get("count", 50)
         self._alarm_bit_base: str = self._alarm_cfg.get("bit_tag", "").strip()
         self._alarm_str_base: str = self._alarm_cfg.get("description_tag", "").strip()
-        print(f"[ALARM INIT] alarm_cfg received: {alarm_cfg!r}")
-        print(f"[ALARM INIT] enabled={self._alarm_cfg.get('enabled')!r}  bit_base={self._alarm_bit_base!r}")
+
         self._alarm_prev: Dict[int, bool] = {i: False for i in range(self._alarm_count)}
         self._alarm_active_since: Dict[int, datetime] = {}
         self._alarm_popup = None
@@ -365,13 +364,7 @@ class MainWindow(QMainWindow):
     def _update_alarms(self, tag_values: Dict[str, Any]) -> None:
         now = datetime.now()
 
-        # Debug: show first two indexed tags so we can confirm what the driver returns
-        print("ALARM DEBUG SAMPLE:",
-              tag_values.get(f"{self._alarm_bit_base}[0]"),
-              tag_values.get(f"{self._alarm_bit_base}[1]"),
-              "| full array:", type(tag_values.get(self._alarm_bit_base)).__name__)
-
-        # Prefer a full-array return (list/tuple) when indexed reads are unavailable
+        # Prefer a full-array return (list/tuple) when the driver returns the base tag as a list
         arr = tag_values.get(self._alarm_bit_base)
 
         for i in range(self._alarm_count):
@@ -381,7 +374,6 @@ class MainWindow(QMainWindow):
                 tag = f"{self._alarm_bit_base}[{i}]"
                 raw = tag_values.get(tag)
                 if raw is None:
-                    print(f"Missing alarm tag: {tag}")
                     continue  # failed read — preserve previous state
 
             cur = bool(raw)

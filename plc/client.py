@@ -5,6 +5,7 @@ Supported tag types: BOOL, DINT, STRING (pylogix handles type detection via CIP)
 """
 
 import logging
+import re
 from typing import Any, Dict, List, Optional
 
 try:
@@ -13,6 +14,9 @@ except ImportError:
     PLC = None  # allows import on dev machines without pylogix installed
 
 logger = logging.getLogger("hmi.plc.client")
+
+# Matches tags like "Program:MainProgram.Alarm[0]" → base="Program:MainProgram.Alarm", idx=0
+_INDEXED_TAG_RE = re.compile(r'^(.+)\[(\d+)\]$')
 
 
 class PLCClient:
@@ -59,6 +63,60 @@ class PLCClient:
             return self._open()
         return True
 
+    def _read_scalar_batch(self, tags: List[str]) -> Dict[str, Any]:
+        """Read a flat list of non-indexed tags. Returns {tag: value or None}."""
+        results: Dict[str, Any] = {}
+        if not tags:
+            return results
+        try:
+            if len(tags) == 1:
+                ret = self._plc.Read(tags[0])
+                if ret.Status == "Success":
+                    results[tags[0]] = ret.Value
+                else:
+                    results[tags[0]] = None
+                    logger.debug("Read %s: %s", tags[0], ret.Status)
+            else:
+                ret_list = self._plc.Read(tags)
+                if not isinstance(ret_list, list):
+                    ret_list = [ret_list]
+                for tag, ret in zip(tags, ret_list):
+                    if ret.Status == "Success":
+                        results[tag] = ret.Value
+                    else:
+                        results[tag] = None
+                        logger.debug("Read %s: %s", tag, ret.Status)
+        except Exception as exc:
+            logger.warning("Read failed, marking disconnected: %s", exc)
+            self._close()
+            for tag in tags:
+                results[tag] = None
+        return results
+
+    def _read_indexed_group(self, base: str, idx_map: Dict[int, str]) -> Dict[str, Any]:
+        """Read base[0]..base[max] as a single array call and distribute results.
+
+        Uses plc.Read(base, count) which avoids pylogix regex failures that occur
+        when program-scoped indexed tags (Program:X.Tag[n]) are read individually
+        inside a mixed-tag batch.
+        """
+        results: Dict[str, Any] = {tag: None for tag in idx_map.values()}
+        if self._plc is None:
+            return results
+        max_idx = max(idx_map.keys())
+        count = max_idx + 1
+        try:
+            ret = self._plc.Read(base, count)
+            if ret.Status == "Success":
+                arr = ret.Value if isinstance(ret.Value, list) else [ret.Value]
+                for idx, tag in idx_map.items():
+                    results[tag] = arr[idx] if idx < len(arr) else None
+            else:
+                logger.debug("Array read %s[0:%d]: %s", base, count, ret.Status)
+        except Exception as exc:
+            logger.warning("Array read failed for %s[0:%d]: %s", base, count, exc)
+        return results
+
     # ------------------------------------------------------------------
     # Public API
     # ------------------------------------------------------------------
@@ -67,7 +125,10 @@ class PLCClient:
         """
         Read a list of tag names. Returns {tag_name: value}.
         Values are None for tags that could not be read.
-        Automatically reconnects if the connection was lost.
+
+        Indexed tags (base[n]) that appear as a group of 2+ elements are
+        consolidated into a single array read to avoid pylogix internal regex
+        failures with program-scoped paths like Program:MainProgram.Tag[n].
         """
         if not tag_names:
             return {}
@@ -75,36 +136,39 @@ class PLCClient:
         if not self._ensure_connected():
             return {t: None for t in tag_names}
 
+        # Separate indexed tags (base[n]) from scalar tags
+        scalar_tags: List[str] = []
+        indexed_groups: Dict[str, Dict[int, str]] = {}  # base -> {index: full_tag}
+
+        for tag in tag_names:
+            m = _INDEXED_TAG_RE.match(tag)
+            if m:
+                base, idx = m.group(1), int(m.group(2))
+                indexed_groups.setdefault(base, {})[idx] = tag
+            else:
+                scalar_tags.append(tag)
+
+        # Single-element indexed groups have no batching benefit; treat as scalars
+        for base in list(indexed_groups.keys()):
+            if len(indexed_groups[base]) == 1:
+                scalar_tags.extend(indexed_groups.pop(base).values())
+
         results: Dict[str, Any] = {}
         any_success = False
-        try:
-            if len(tag_names) == 1:
-                ret = self._plc.Read(tag_names[0])
-                if ret.Status == "Success":
-                    results[tag_names[0]] = ret.Value
-                    any_success = True
-                else:
-                    results[tag_names[0]] = None
-                    logger.debug("Read %s: %s", tag_names[0], ret.Status)
-            else:
-                ret_list = self._plc.Read(tag_names)
-                if not isinstance(ret_list, list):
-                    ret_list = [ret_list]
-                for tag, ret in zip(tag_names, ret_list):
-                    if ret.Status == "Success":
-                        results[tag] = ret.Value
-                        any_success = True
-                    else:
-                        results[tag] = None
-                        logger.debug("Read %s: %s", tag, ret.Status)
-        except Exception as exc:
-            logger.warning("Read failed, marking disconnected: %s", exc)
-            self._close()
-            return {t: None for t in tag_names}
 
-        # Only mark connected if at least one tag actually came back successfully.
-        # This prevents showing "Connected" when the socket opened but the PLC
-        # rejected all reads (wrong IP, firewall, PLC not in Run mode, etc.).
+        # Read scalar tags
+        scalar_results = self._read_scalar_batch(scalar_tags)
+        results.update(scalar_results)
+        if any(v is not None for v in scalar_results.values()):
+            any_success = True
+
+        # Read multi-element indexed groups as arrays
+        for base, idx_map in indexed_groups.items():
+            group_results = self._read_indexed_group(base, idx_map)
+            results.update(group_results)
+            if any(v is not None for v in group_results.values()):
+                any_success = True
+
         self.connected = any_success
         if not any_success:
             logger.debug("No tags read successfully — marking disconnected")
