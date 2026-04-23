@@ -17,8 +17,9 @@ import logging
 from typing import Any, Callable, Dict, Optional
 
 from PyQt5.QtCore import Qt
+from PyQt5.QtCore import Qt
 from PyQt5.QtWidgets import (
-    QDialog, QFormLayout, QHBoxLayout, QLabel, QLineEdit,
+    QAbstractSpinBox, QDialog, QFormLayout, QHBoxLayout, QLabel, QLineEdit,
     QListWidget, QListWidgetItem, QMessageBox, QPushButton,
     QSpinBox, QSplitter, QVBoxLayout, QWidget,
 )
@@ -48,6 +49,7 @@ class RecipeViewDialog(QDialog):
         self._tag_values: Dict[str, Any] = {}
         self._loaded_index: int = -1
         self._selected_index: int = 0
+        self._dirty: bool = False  # True while user has unsaved edits in the form
 
         self.setWindowTitle("Recipes")
         self.setModal(True)
@@ -100,6 +102,9 @@ class RecipeViewDialog(QDialog):
         self._iv3_spin    = _spin()
         self._vs1_spin    = _spin()
         self._vs2_spin    = _spin()
+
+        for sp in (self._number_spin, self._iv3_spin, self._vs1_spin, self._vs2_spin):
+            sp.valueChanged.connect(self._mark_dirty)
 
         form.addRow("Name:",         self._name_edit)
         form.addRow("Number:",       self._number_spin)
@@ -155,6 +160,8 @@ class RecipeViewDialog(QDialog):
         layout.addWidget(splitter, 1)
         layout.addLayout(action_row)
 
+        self._install_keyboard_triggers()
+
     # ------------------------------------------------------------------
     # Public — called from MainWindow.on_tags_updated
     # ------------------------------------------------------------------
@@ -178,7 +185,11 @@ class RecipeViewDialog(QDialog):
             if item is not None:
                 item.setText(self._item_text(i, name))
 
-        self._populate_form(self._selected_index)
+        # Only repopulate the form when the user is not actively editing it.
+        # If _dirty is set, the user has typed something since the last
+        # _populate_form call; overwriting would discard their input.
+        if not self._dirty:
+            self._populate_form(self._selected_index)
 
     # ------------------------------------------------------------------
     # Internal
@@ -206,10 +217,50 @@ class RecipeViewDialog(QDialog):
                 "font-size: 13px; font-weight: bold; color: #9e9e9e;"
             )
 
+    def _mark_dirty(self) -> None:
+        self._dirty = True
+
+    def _install_keyboard_triggers(self) -> None:
+        """Make every form field open a touch keyboard on tap instead of
+        accepting native text input (which doesn't exist on a touchscreen HMI)."""
+        from hmi.virtual_keyboard import NumPadDialog, VirtualKeyboardDialog
+
+        self._name_edit.setReadOnly(True)
+        self._name_edit.setCursor(Qt.PointingHandCursor)
+
+        def _name_press(e):
+            dlg = VirtualKeyboardDialog("Name", self._name_edit.text(), parent=self)
+            if dlg.exec_() == QDialog.Accepted and dlg.result_value() is not None:
+                self._name_edit.setText(dlg.result_value())
+                self._mark_dirty()
+
+        self._name_edit.mousePressEvent = _name_press
+
+        for spin, label in [
+            (self._number_spin, "Number"),
+            (self._iv3_spin,    "IV3 Program"),
+            (self._vs1_spin,    "VS1 Program"),
+            (self._vs2_spin,    "VS2 Program"),
+        ]:
+            spin.setReadOnly(True)
+            spin.setButtonSymbols(QAbstractSpinBox.NoButtons)
+            spin.setCursor(Qt.PointingHandCursor)
+
+            def _make_spin_handler(s=spin, l=label):
+                def handler(e):
+                    dlg = NumPadDialog(l, s.value(), parent=self)
+                    if dlg.exec_() == QDialog.Accepted and dlg.result_value() is not None:
+                        s.setValue(dlg.result_value())
+                        # also triggers valueChanged → _mark_dirty
+                return handler
+
+            spin.mousePressEvent = _make_spin_handler()
+
     def _on_select(self, row: int) -> None:
         if row < 0:
             return
         self._selected_index = row
+        self._dirty = False  # navigating to a new row discards unsaved edits
         self._populate_form(row)
 
     def _populate_form(self, idx: int) -> None:
@@ -283,6 +334,7 @@ class RecipeViewDialog(QDialog):
                 + "\n\nCheck PLC connection.",
             )
         else:
+            self._dirty = False
             QMessageBox.information(
                 self, "Recipe Saved",
                 f"Recipe {idx} updated in PLC.",
