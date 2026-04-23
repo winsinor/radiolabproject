@@ -1,4 +1,4 @@
-# Machine HMI
+# Thermo Fisher PIBA Inspection HMI
 
 A touchscreen-optimised industrial HMI (Human-Machine Interface) built with Python and PyQt5 for Allen-Bradley PLCs. Designed to run full-screen on a 12" Windows industrial PC, with no keyboard or mouse required.
 
