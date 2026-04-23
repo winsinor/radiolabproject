@@ -200,6 +200,10 @@ def main() -> None:
         alarm_cfg["bit_tag"] = _base_bit
         alarm_cfg["description_tag"] = _base_str
         alarm_cfg["count"] = _count
+        # Register the base array tag so the driver can return the full list
+        # if it doesn't support indexed element reads (e.g. Alarm vs Alarm[0]).
+        if _base_bit not in bit_names:
+            bit_names.append(_base_bit)
         for _i in range(_count):
             _t = f"{_base_bit}[{_i}]"
             if _t not in bit_names:
