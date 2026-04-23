@@ -364,7 +364,10 @@ class MainWindow(QMainWindow):
         now = datetime.now()
         for i in range(self._alarm_count):
             tag = f"{self._alarm_bit_base}[{i}]"
-            cur = bool(tag_values.get(tag, False))
+            raw = tag_values.get(tag)
+            if raw is None:
+                continue  # failed read — preserve previous state
+            cur = bool(raw)
             prev = self._alarm_prev.get(i, False)
             if cur and not prev:
                 self._alarm_active_since[i] = now
