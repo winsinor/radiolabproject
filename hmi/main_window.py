@@ -442,6 +442,7 @@ class MainWindow(QMainWindow):
             watch_directory=self._photo_manager.watch_directory,
             photo_manager=self._photo_manager,
             photo_export_limit=self._photo_export_limit,
+            csv_directories=[self._session_output_dir],
             parent=self,
         )
         dlg.setStyleSheet(self.styleSheet())

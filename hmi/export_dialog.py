@@ -129,12 +129,14 @@ class ExportDialog(QDialog):
         watch_directory: str,
         photo_manager: PhotoManager,
         photo_export_limit: int = 1000,
+        csv_directories: Optional[List[str]] = None,
         parent=None,
     ):
         super().__init__(parent)
         self._watch_dir          = watch_directory
         self._photo_manager      = photo_manager
         self._photo_export_limit = photo_export_limit
+        self._csv_dirs: List[str] = csv_directories or []
         self._drives: List[DriveInfo] = []
         self._worker: Optional[_CopyWorker] = None
         self._browse_path: str = ""   # set when user browses manually
@@ -428,6 +430,26 @@ class ExportDialog(QDialog):
                         photo_limit_hit = True
                 else:
                     csvs.append(full_path)
+
+        # Also scan dedicated CSV directories (e.g. C:\MachineReports)
+        if want_csvs:
+            for csv_dir in self._csv_dirs:
+                if not os.path.isdir(csv_dir):
+                    continue
+                for dirpath, _dirs, filenames in os.walk(csv_dir):
+                    for name in filenames:
+                        if os.path.splitext(name)[1].lower() not in CSV_EXTENSIONS:
+                            continue
+                        full_path = os.path.join(dirpath, name)
+                        try:
+                            mtime = os.path.getmtime(full_path)
+                        except OSError:
+                            continue
+                        if not (start_ts <= mtime <= end_ts):
+                            continue
+                        if substr and substr not in name.lower():
+                            continue
+                        csvs.append(full_path)
 
         photos.sort(key=lambda p: os.path.getmtime(p))
         csvs.sort(key=lambda p: os.path.getmtime(p))
