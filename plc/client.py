@@ -2,6 +2,11 @@
 PLCClient — thin wrapper around pylogix providing read/write with auto-reconnect.
 
 Supported tag types: BOOL, DINT, STRING (pylogix handles type detection via CIP).
+
+Tag routing in read_tags:
+  base[n]           (2+ indices, same base) → single array read with count
+  base[n].member    (UDT array member)      → dedicated UDT batch
+  everything else   (simple scalars)        → scalar batch
 """
 
 import logging
@@ -15,8 +20,11 @@ except ImportError:
 
 logger = logging.getLogger("hmi.plc.client")
 
-# Matches tags like "Program:MainProgram.Alarm[0]" → base="Program:MainProgram.Alarm", idx=0
+# "Program:MainProgram.Alarm[0]"       → base="Program:MainProgram.Alarm", idx=0
 _INDEXED_TAG_RE = re.compile(r'^(.+)\[(\d+)\]$')
+
+# "Program:MainProgram.Recipes[0].Name" (array element + struct member)
+_UDT_MEMBER_RE = re.compile(r'^.+\[\d+\]\..+')
 
 
 class PLCClient:
@@ -63,10 +71,16 @@ class PLCClient:
             return self._open()
         return True
 
-    def _read_scalar_batch(self, tags: List[str]) -> Dict[str, Any]:
-        """Read a flat list of non-indexed tags. Returns {tag: value or None}."""
-        results: Dict[str, Any] = {}
-        if not tags:
+    def _do_batch_read(self, tags: List[str]) -> Dict[str, Any]:
+        """Issue a single pylogix Read() call for a list of tags.
+
+        Returns {tag: value_or_None}.  Raises on network/socket errors so the
+        caller can decide whether to close.  Swallows AttributeError (pylogix
+        internal regex failure on unusual tag paths) without raising so it does
+        NOT trigger a disconnect.
+        """
+        results: Dict[str, Any] = {t: None for t in tags}
+        if not tags or self._plc is None:
             return results
         try:
             if len(tags) == 1:
@@ -74,7 +88,6 @@ class PLCClient:
                 if ret.Status == "Success":
                     results[tags[0]] = ret.Value
                 else:
-                    results[tags[0]] = None
                     logger.debug("Read %s: %s", tags[0], ret.Status)
             else:
                 ret_list = self._plc.Read(tags)
@@ -84,14 +97,43 @@ class PLCClient:
                     if ret.Status == "Success":
                         results[tag] = ret.Value
                     else:
-                        results[tag] = None
                         logger.debug("Read %s: %s", tag, ret.Status)
+        except AttributeError:
+            # pylogix tag-path regex returned None → parse error, NOT a network fault.
+            # The TCP connection is still alive; don't close it.
+            logger.warning(
+                "pylogix failed to parse %d tag(s) in batch — tag path format may be "
+                "unsupported (e.g. UDT array members).  Values will be None.",
+                len(tags),
+            )
+        # Let other exceptions (OSError, TimeoutError, …) propagate so the caller
+        # can call _close() and mark the PLC as disconnected.
+        return results
+
+    def _read_scalar_batch(self, tags: List[str]) -> Dict[str, Any]:
+        """Read plain (non-indexed) scalar tags as one batch."""
+        if not tags:
+            return {}
+        try:
+            return self._do_batch_read(tags)
         except Exception as exc:
             logger.warning("Read failed, marking disconnected: %s", exc)
             self._close()
-            for tag in tags:
-                results[tag] = None
-        return results
+            return {t: None for t in tags}
+
+    def _read_udt_batch(self, tags: List[str]) -> Dict[str, Any]:
+        """Read UDT array-member tags (base[n].member) in their own batch.
+
+        Kept separate from the scalar batch so a parse failure here does not
+        prevent simple scalars from being read.
+        """
+        if not tags or self._plc is None:
+            return {t: None for t in tags}
+        try:
+            return self._do_batch_read(tags)
+        except Exception as exc:
+            logger.warning("UDT batch read failed: %s", exc)
+            return {t: None for t in tags}
 
     def _read_indexed_group(self, base: str, idx_map: Dict[int, str]) -> Dict[str, Any]:
         """Read base[0]..base[max] as a single array call and distribute results.
@@ -126,9 +168,10 @@ class PLCClient:
         Read a list of tag names. Returns {tag_name: value}.
         Values are None for tags that could not be read.
 
-        Indexed tags (base[n]) that appear as a group of 2+ elements are
-        consolidated into a single array read to avoid pylogix internal regex
-        failures with program-scoped paths like Program:MainProgram.Tag[n].
+        Tags are routed to three read strategies:
+          - Simple scalars       → one batch read
+          - UDT array members    → separate batch (parse errors isolated)
+          - Indexed groups (n≥2) → single plc.Read(base, count) array call
         """
         if not tag_names:
             return {}
@@ -136,19 +179,22 @@ class PLCClient:
         if not self._ensure_connected():
             return {t: None for t in tag_names}
 
-        # Separate indexed tags (base[n]) from scalar tags
         scalar_tags: List[str] = []
-        indexed_groups: Dict[str, Dict[int, str]] = {}  # base -> {index: full_tag}
+        udt_tags: List[str] = []
+        indexed_groups: Dict[str, Dict[int, str]] = {}
 
         for tag in tag_names:
-            m = _INDEXED_TAG_RE.match(tag)
-            if m:
-                base, idx = m.group(1), int(m.group(2))
-                indexed_groups.setdefault(base, {})[idx] = tag
+            if _UDT_MEMBER_RE.match(tag):
+                udt_tags.append(tag)
             else:
-                scalar_tags.append(tag)
+                m = _INDEXED_TAG_RE.match(tag)
+                if m:
+                    base, idx = m.group(1), int(m.group(2))
+                    indexed_groups.setdefault(base, {})[idx] = tag
+                else:
+                    scalar_tags.append(tag)
 
-        # Single-element indexed groups have no batching benefit; treat as scalars
+        # Single-element indexed groups: no array-read benefit, treat as scalars
         for base in list(indexed_groups.keys()):
             if len(indexed_groups[base]) == 1:
                 scalar_tags.extend(indexed_groups.pop(base).values())
@@ -156,13 +202,16 @@ class PLCClient:
         results: Dict[str, Any] = {}
         any_success = False
 
-        # Read scalar tags
         scalar_results = self._read_scalar_batch(scalar_tags)
         results.update(scalar_results)
         if any(v is not None for v in scalar_results.values()):
             any_success = True
 
-        # Read multi-element indexed groups as arrays
+        udt_results = self._read_udt_batch(udt_tags)
+        results.update(udt_results)
+        if any(v is not None for v in udt_results.values()):
+            any_success = True
+
         for base, idx_map in indexed_groups.items():
             group_results = self._read_indexed_group(base, idx_map)
             results.update(group_results)
