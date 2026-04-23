@@ -18,7 +18,7 @@ import json
 import logging
 import os
 import sys
-from typing import Any, List
+from typing import Any, List, Optional
 
 # Force Qt to use software OpenGL BEFORE QApplication is created.
 # Without this, Qt uses hardware-accelerated ANGLE/Direct3D presentation on
@@ -30,6 +30,7 @@ os.environ.setdefault("QT_OPENGL", "software")
 
 from PyQt5.QtWidgets import QApplication
 
+from photos.cleanup import CleanupWorker, FolderCleanupConfig
 from photos.photo_manager import PhotoManager
 from hmi.main_window import MainWindow
 from plc.client import PLCClient
@@ -284,7 +285,29 @@ def main() -> None:
     )
 
     # ------------------------------------------------------------------
-    # 3. Qt application
+    # 3. Photo cleanup worker (optional)
+    # ------------------------------------------------------------------
+    cleanup_worker: Optional[CleanupWorker] = None
+    cleanup_cfg = cfg.get("photo_cleanup", {})
+    if cleanup_cfg.get("enabled", False):
+        folder_cfgs: dict = {}
+        for folder_name, folder_dict in cleanup_cfg.get("folders", {}).items():
+            folder_cfgs[folder_name] = FolderCleanupConfig.from_dict(folder_dict)
+        if folder_cfgs:
+            cleanup_worker = CleanupWorker(
+                base_directory=photo_cfg["watch_directory"],
+                folder_configs=folder_cfgs,
+                interval_seconds=float(cleanup_cfg.get("interval_seconds", 15)),
+                min_age_seconds=float(cleanup_cfg.get("min_age_seconds", 4)),
+            )
+            cleanup_worker.start()
+            logger.info(
+                "CleanupWorker started — %d folder(s) under %s",
+                len(folder_cfgs), photo_cfg["watch_directory"],
+            )
+
+    # ------------------------------------------------------------------
+    # 4. Qt application
     # ------------------------------------------------------------------
     app = QApplication(sys.argv)
     app.setApplicationName(hmi_cfg.get("title", "Machine HMI"))
@@ -295,7 +318,7 @@ def main() -> None:
         app.setStyleSheet(stylesheet)
 
     # ------------------------------------------------------------------
-    # 4. PLC write callback
+    # 5. PLC write callback
     # ------------------------------------------------------------------
     plc_client = PLCClient(
         ip_address=plc_cfg["ip_address"],
@@ -310,7 +333,7 @@ def main() -> None:
         return ok
 
     # ------------------------------------------------------------------
-    # 5. MainWindow
+    # 6. MainWindow
     # ------------------------------------------------------------------
     window = MainWindow(
         bit_dicts=bit_dicts,
@@ -337,7 +360,7 @@ def main() -> None:
     )
 
     # ------------------------------------------------------------------
-    # 6. PLC poller
+    # 7. PLC poller
     # ------------------------------------------------------------------
     poller = PLCPoller(
         ip_address=plc_cfg["ip_address"],
@@ -355,14 +378,17 @@ def main() -> None:
     logger.info("HMI ready — PLC: %s", plc_cfg["ip_address"])
 
     # ------------------------------------------------------------------
-    # 7. Run event loop
+    # 8. Run event loop
     # ------------------------------------------------------------------
     exit_code = app.exec_()
 
     # ------------------------------------------------------------------
-    # 8. Cleanup
+    # 9. Cleanup
     # ------------------------------------------------------------------
     logger.info("Shutting down…")
+    if cleanup_worker is not None:
+        cleanup_worker.stop()
+        cleanup_worker.wait(3000)
     poller.stop()
     poller.wait(3000)
     plc_client.close()
