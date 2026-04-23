@@ -193,11 +193,19 @@ class MainWindow(QMainWindow):
         )
         self._recipes_btn.clicked.connect(self._open_recipes)
 
+        self._start_batch_btn = QPushButton("START BATCH")
+        self._start_batch_btn.setObjectName("start_batch_btn")
+        self._start_batch_btn.setToolTip("Begin a new batch (Supervisor+ required)")
+        self._start_batch_btn.setMinimumSize(120, 38)
+        self._start_batch_btn.setVisible(bool(batch_report_cfg))
+        self._start_batch_btn.clicked.connect(self._start_batch)
+
         self._end_batch_btn = QPushButton("END BATCH")
         self._end_batch_btn.setObjectName("end_batch_btn")
         self._end_batch_btn.setToolTip(
             "Write batch report and audit trail (Supervisor+ required)"
         )
+        self._end_batch_btn.setMinimumSize(120, 38)
         self._end_batch_btn.setVisible(bool(batch_report_cfg))
         self._end_batch_btn.clicked.connect(self._end_batch)
 
@@ -207,6 +215,10 @@ class MainWindow(QMainWindow):
         self._login_btn.clicked.connect(self._on_login_btn)
 
         header.addWidget(title_label, 1)
+        header.addWidget(self._start_batch_btn)
+        header.addSpacing(6)
+        header.addWidget(self._end_batch_btn)
+        header.addSpacing(16)
         header.addWidget(self._conn_label)
         header.addSpacing(16)
         header.addWidget(self._bypass_btn)
@@ -218,8 +230,6 @@ class MainWindow(QMainWindow):
         header.addWidget(edit_btn)
         header.addSpacing(8)
         header.addWidget(self._recipes_btn)
-        header.addSpacing(8)
-        header.addWidget(self._end_batch_btn)
         header.addSpacing(8)
         header.addWidget(self._login_btn)
 
@@ -480,6 +490,23 @@ class MainWindow(QMainWindow):
     # ------------------------------------------------------------------
     # Batch report
     # ------------------------------------------------------------------
+
+    def _start_batch(self) -> None:
+        if not self._require_role(Role.SUPERVISOR):
+            return
+        reply = QMessageBox.question(
+            self, "Start Batch",
+            "Clear audit log and start a new batch?",
+            QMessageBox.Yes | QMessageBox.Cancel,
+            QMessageBox.Cancel,
+        )
+        if reply != QMessageBox.Yes:
+            return
+        if self._audit_logger:
+            self._audit_logger.clear()
+            author = self._current_user.username if self._current_user else ""
+            self._audit_logger.log(author, "Batch started")
+        QMessageBox.information(self, "Start Batch", "New batch started.")
 
     def _end_batch(self) -> None:
         if not self._require_role(Role.SUPERVISOR):
