@@ -311,6 +311,7 @@ def main() -> None:
     # ------------------------------------------------------------------
     # 5. MainWindow
     # ------------------------------------------------------------------
+    print(f"[ALARM MAIN] alarm_cfg being passed to MainWindow: {alarm_cfg!r}")
     window = MainWindow(
         bit_dicts=bit_dicts,
         dint_dicts=dint_dicts,
