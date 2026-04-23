@@ -140,6 +140,7 @@ class MainWindow(QMainWindow):
         app = QApplication.instance()
         if app:
             app.installEventFilter(self)
+            app.aboutToQuit.connect(self._on_about_to_quit)
 
         self.setWindowTitle(title)
 
@@ -227,9 +228,9 @@ class MainWindow(QMainWindow):
         header.addSpacing(8)
         header.addWidget(export_btn)
         header.addSpacing(8)
-        header.addWidget(edit_btn)
-        header.addSpacing(8)
         header.addWidget(self._recipes_btn)
+        header.addSpacing(8)
+        header.addWidget(edit_btn)
         header.addSpacing(8)
         header.addWidget(self._login_btn)
 
@@ -675,6 +676,10 @@ class MainWindow(QMainWindow):
         self._reset_auto_logout_timer()
         logger.info("User '%s' logged in (role: %s)", user.username, user.role_name)
         return True
+
+    def _on_about_to_quit(self) -> None:
+        if self._current_user:
+            self._write_session_report("HMI Exit")
 
     def _logout(self) -> None:
         if self._current_user:

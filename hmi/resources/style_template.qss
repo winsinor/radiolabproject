@@ -121,6 +121,20 @@ QPushButton#export_btn:hover {
     color: #ffffff;
 }
 
+QPushButton#recipes_btn {
+    background-color: #004d40;
+    border-color: #00695c;
+    color: #80cbc4;
+    font-size: 12px;
+    font-weight: bold;
+    padding: 6px 13px;
+}
+
+QPushButton#recipes_btn:hover {
+    background-color: #00695c;
+    color: #ffffff;
+}
+
 /* ---- Date/time edit and combo boxes in Export dialog ---- */
 QDateTimeEdit {
     background-color: {panel_bg};
