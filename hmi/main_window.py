@@ -79,8 +79,8 @@ class MainWindow(QMainWindow):
 
         self._alarm_cfg = alarm_cfg or {}
         self._alarm_count: int = self._alarm_cfg.get("count", 50)
-        self._alarm_bit_base: str = self._alarm_cfg.get("bit_tag", "")
-        self._alarm_str_base: str = self._alarm_cfg.get("description_tag", "")
+        self._alarm_bit_base: str = self._alarm_cfg.get("bit_tag", "").strip()
+        self._alarm_str_base: str = self._alarm_cfg.get("description_tag", "").strip()
         print(f"[ALARM INIT] alarm_cfg received: {alarm_cfg!r}")
         print(f"[ALARM INIT] enabled={self._alarm_cfg.get('enabled')!r}  bit_base={self._alarm_bit_base!r}")
         self._alarm_prev: Dict[int, bool] = {i: False for i in range(self._alarm_count)}
@@ -318,10 +318,7 @@ class MainWindow(QMainWindow):
         if self._recipe_dialog is not None and self._recipe_dialog.isVisible():
             self._recipe_dialog.update_tags(tag_values)
 
-        _alarm_gate = self._alarm_cfg.get("enabled") and self._alarm_bit_base
-        if not _alarm_gate:
-            print(f"[ALARM GATE] BLOCKED — enabled={self._alarm_cfg.get('enabled')!r}  bit_base={self._alarm_bit_base!r}")
-        if _alarm_gate:
+        if self._alarm_bit_base:
             self._update_alarms(tag_values)
 
         if self._camera_strip_trigger_tag:

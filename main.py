@@ -190,7 +190,7 @@ def main() -> None:
         alarm_cfg["description_tag"] = _ai_cfg.get("description_tag",
                                                     alarm_cfg.get("description_tag", ""))
         alarm_cfg["count"]           = _ai_cfg.get("count", alarm_cfg.get("count", 50))
-        alarm_cfg.setdefault("enabled", True)
+        alarm_cfg["enabled"] = True  # diagram bit_tag implies monitoring intent
     if alarm_cfg.get("enabled"):
         _base_bit = alarm_cfg.get("bit_tag", "Program:MainProgram.Alarm")
         _base_str = alarm_cfg.get("description_tag", "Program:MainProgram.AlarmDescription")
