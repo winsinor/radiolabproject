@@ -31,9 +31,9 @@
     "poll_display_interval_ms": 250,
     "camera_strip_trigger_tag": "Program:MainProgram.UpdateCameraStrip",
     "camera_status_tags": {
-      "IV3": "",
-      "VS1": "",
-      "VS2": ""
+      "IV3": "Program:MainProgram.IV3_status_tag",
+      "VS1": "Program:MainProgram.VS1_status_tag",
+      "VS2": "Program:MainProgram.VS2_status_tag"
     },
     "bypass_write_tag": "",
     "bypass_state_tag": "",
@@ -55,19 +55,19 @@
       "output_directory": "C:\\MachineReports",
       "trigger_tag": "",
       "rows": [
-        {"label": "Total Inspected",                 "tag": ""},
-        {"label": "Total Passed",                    "tag": ""},
-        {"label": "Total Defects",                   "tag": ""},
-        {"label": "PIBA Insertion Defects",          "tag": ""},
-        {"label": "Damaged Fins Defects",            "tag": ""},
-        {"label": "Improper Straw Position Defects", "tag": ""},
+        {"label": "Total Inspected",                 "tag": "Program:MainProgram.Total_Inspected)"},
+        {"label": "Total Passed",                    "tag": "Program:MainProgram.Total_Passed"},
+        {"label": "Total Defects",                   "tag": "Program:MainProgram.Total_Defects"},
+        {"label": "PIBA Insertion Defects",          "tag": "Program:MainProgram.PIBA_Insertion_Defects"},
+        {"label": "Damaged Fins Defects",            "tag": "Program:MainProgram.Damaged_Fin_Defects"},
+        {"label": "Improper Straw Position Defects", "tag": "Program:MainProgram.Straw_Position_Defects"},
         {"label": "Reject Rate (%)",
          "formula": "round(defects / inspected * 100, 2) if inspected else 0",
-         "vars":    {"defects": "", "inspected": ""},
+         "vars":    {"defects": "Program:MainProgram.Total_Defects", "inspected": "Program:MainProgram.Total_Inspected"},
          "format":  ".2f"},
-        {"label": "Batch ID",                        "tag": ""},
-        {"label": "Product Code",                    "tag": ""},
-        {"label": "Operator Notes",                  "static": ""}
+        {"label": "Batch ID",                        "tag": "Program:MainProgram.Batch_ID"},
+        {"label": "Product Code",                    "tag": "Program:MainProgram.Product_Code"},
+        {"label": "Operator Notes",                  "static": "Program:MainProgram.Operator_Notes"}
       ]
     },
     "theme": {
