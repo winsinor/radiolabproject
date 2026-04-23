@@ -92,7 +92,7 @@ class AlarmIndicatorWidget(QWidget):
         if now_active:
             n = len(events)
             self._label.setText(
-                f"⚠  {n} ALARM{'S' if n != 1 else ''} ACTIVE — click to view"
+                f"⚠  {n} ACTIVE ALARM{'S' if n != 1 else ''}"
             )
             self._label.setStyleSheet(
                 f"color: {self._TEXT_ALARM}; background-color: transparent; border: none;"
@@ -155,13 +155,16 @@ class AlarmDialog(QDialog):
         self._table = QTableWidget(0, 3)
         self._table.setHorizontalHeaderLabels(["Alarm #", "Description", "Time Active"])
         hdr = self._table.horizontalHeader()
-        hdr.setSectionResizeMode(0, QHeaderView.ResizeToContents)
+        hdr.setSectionResizeMode(0, QHeaderView.Fixed)
+        hdr.resizeSection(0, 80)
         hdr.setSectionResizeMode(1, QHeaderView.Stretch)
-        hdr.setSectionResizeMode(2, QHeaderView.ResizeToContents)
+        hdr.setSectionResizeMode(2, QHeaderView.Fixed)
+        hdr.resizeSection(2, 175)
         self._table.setEditTriggers(QTableWidget.NoEditTriggers)
-        self._table.setSelectionBehavior(QTableWidget.SelectRows)
+        self._table.setSelectionMode(QTableWidget.NoSelection)
         self._table.verticalHeader().setVisible(False)
-        self._table.setAlternatingRowColors(True)
+        self._table.setAlternatingRowColors(False)
+        self._table.setShowGrid(False)
         layout.addWidget(self._table, 1)
 
         close_btn = QPushButton("Close")

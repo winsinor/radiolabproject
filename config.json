@@ -49,7 +49,7 @@
       "count": 50,
       "bit_tag": "Program:MainProgram.Alarm",
       "description_tag": "Program:MainProgram.AlarmDescription",
-      "banner": {"x": 10, "y": 10, "width": 400, "height": 50}
+      "banner": {"x": 10, "y": 10, "width": 560, "height": 50}
     },
     "batch_report": {
       "output_directory": "C:\\MachineReports",

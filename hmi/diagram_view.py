@@ -175,7 +175,7 @@ class DiagramView(QWidget):
                 round(c.get("x", 10) * s), round(c.get("y", 10) * s)
             )
             self._alarm_indicator.resize(
-                round(c.get("width", 300) * s), round(c.get("height", 60) * s)
+                round(c.get("width", 560) * s), round(c.get("height", 60) * s)
             )
             self._alarm_indicator.raise_()
 

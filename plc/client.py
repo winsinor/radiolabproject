@@ -71,13 +71,16 @@ class PLCClient:
             return self._open()
         return True
 
-    def _do_batch_read(self, tags: List[str]) -> Dict[str, Any]:
+    def _do_batch_read(self, tags: List[str], fallback_individual: bool = False) -> Dict[str, Any]:
         """Issue a single pylogix Read() call for a list of tags.
 
         Returns {tag: value_or_None}.  Raises on network/socket errors so the
         caller can decide whether to close.  Swallows AttributeError (pylogix
         internal regex failure on unusual tag paths) without raising so it does
         NOT trigger a disconnect.
+
+        When fallback_individual=True and the batch raises AttributeError, each
+        tag is retried individually so one bad path doesn't poison the rest.
         """
         results: Dict[str, Any] = {t: None for t in tags}
         if not tags or self._plc is None:
@@ -101,21 +104,44 @@ class PLCClient:
         except AttributeError:
             # pylogix tag-path regex returned None → parse error, NOT a network fault.
             # The TCP connection is still alive; don't close it.
-            logger.warning(
-                "pylogix failed to parse %d tag(s) in batch — tag path format may be "
-                "unsupported (e.g. UDT array members).  Values will be None.",
-                len(tags),
-            )
+            if fallback_individual and self._plc is not None:
+                logger.debug(
+                    "Batch read failed (pylogix parse error), retrying %d tag(s) individually",
+                    len(tags),
+                )
+                for tag in tags:
+                    if self._plc is None:
+                        break
+                    try:
+                        ret = self._plc.Read(tag)
+                        if ret.Status == "Success":
+                            results[tag] = ret.Value
+                        else:
+                            logger.debug("Read %s: %s", tag, ret.Status)
+                    except AttributeError:
+                        logger.debug("Individual read also failed for %s (unsupported path)", tag)
+                    except Exception:
+                        raise  # re-raise network errors
+            else:
+                logger.warning(
+                    "pylogix failed to parse %d tag(s) in batch — tag path format may be "
+                    "unsupported (e.g. UDT array members).  Values will be None.",
+                    len(tags),
+                )
         # Let other exceptions (OSError, TimeoutError, …) propagate so the caller
         # can call _close() and mark the PLC as disconnected.
         return results
 
     def _read_scalar_batch(self, tags: List[str]) -> Dict[str, Any]:
-        """Read plain (non-indexed) scalar tags as one batch."""
+        """Read plain (non-indexed) scalar tags as one batch.
+
+        Falls back to per-tag reads on AttributeError so one problematic tag
+        path doesn't silently zero out all display values.
+        """
         if not tags:
             return {}
         try:
-            return self._do_batch_read(tags)
+            return self._do_batch_read(tags, fallback_individual=True)
         except Exception as exc:
             logger.warning("Read failed, marking disconnected: %s", exc)
             self._close()
