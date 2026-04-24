@@ -879,5 +879,15 @@
     "max_photos_displayed": 200,
     "photo_export_limit": 1000,
     "filename_pattern": "(?P<camera>[A-Za-z0-9]+)_(?P<date>\\d{8})_(?P<time>\\d{6})_(?P<part>[^.]+)"
+  },
+  "photo_cleanup": {
+    "enabled": false,
+    "interval_seconds": 15,
+    "min_age_seconds": 4,
+    "folders": {
+      "IV3": {"target": 500, "upper": 550, "lower": 450, "max_age_hours": 24},
+      "VS1": {"target": 500, "upper": 550, "lower": 450, "max_age_hours": 24},
+      "VS2": {"target": 500, "upper": 550, "lower": 450, "max_age_hours": 24}
+    }
   }
 }
