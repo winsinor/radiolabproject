@@ -202,10 +202,10 @@ class ExportDialog(QDialog):
         # File type checkboxes
         type_row = QHBoxLayout()
         self._chk_photos = QCheckBox("Photos (JPG / BMP / PNG / TIF)")
-        self._chk_photos.setChecked(True)
+        self._chk_photos.setChecked(False)
         self._chk_photos.stateChanged.connect(self._update_preview)
         self._chk_csvs = QCheckBox("CSV result files")
-        self._chk_csvs.setChecked(True)
+        self._chk_csvs.setChecked(False)
         self._chk_csvs.stateChanged.connect(self._update_preview)
         type_row.addWidget(self._chk_photos)
         type_row.addWidget(self._chk_csvs)

@@ -181,7 +181,7 @@ class MainWindow(QMainWindow):
         export_btn.setObjectName("export_btn")
         export_btn.clicked.connect(self._open_export)
 
-        edit_btn = QPushButton("EDIT DIAGRAM")
+        edit_btn = QPushButton("SETTINGS")
         edit_btn.setObjectName("edit_diagram_btn")
         edit_btn.setToolTip("Open the visual diagram editor (admin required)")
         edit_btn.clicked.connect(self._open_diagram_editor)
