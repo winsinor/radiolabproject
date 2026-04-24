@@ -94,7 +94,6 @@ def _list_section(title, fmt_fn):
     vbox = QVBoxLayout(box)
 
     lst = QListWidget()
-    lst.setAlternatingRowColors(True)
     vbox.addWidget(lst)
 
     btn_row = QHBoxLayout()
