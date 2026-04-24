@@ -6,27 +6,36 @@
     "tags": {
       "bits": [
         {
-          "tag":      "Program:MainProgram.Bit1",
-          "label":    "Conveyor Running",
-          "icon_on":  "icons/conveyor_on.png",
+          "tag": "Program:MainProgram.Bit1",
+          "label": "Conveyor Running",
+          "icon_on": "icons/conveyor_on.png",
           "icon_off": "icons/conveyor_off.png"
         },
         {
-          "tag":   "Program:MainProgram.Bit2",
+          "tag": "Program:MainProgram.Bit2",
           "label": "Fault Active"
         }
       ],
       "dints": [
-        { "tag": "Program:MainProgram.Count1", "label": "Part Count" },
-        { "tag": "Program:MainProgram.Count2", "label": "Reject Count" }
+        {
+          "tag": "Program:MainProgram.Count1",
+          "label": "Part Count"
+        },
+        {
+          "tag": "Program:MainProgram.Count2",
+          "label": "Reject Count"
+        }
       ],
       "strings": [
-        { "tag": "Program:MainProgram.PartID", "label": "Part ID" }
+        {
+          "tag": "Program:MainProgram.PartID",
+          "label": "Part ID"
+        }
       ]
     }
   },
   "hmi": {
-    "fullscreen": false,
+    "fullscreen": true,
     "title": "PIBA Inspection",
     "poll_display_interval_ms": 250,
     "camera_strip_trigger_tag": "Program:MainProgram.UpdateCameraStrip",
@@ -49,34 +58,71 @@
       "count": 50,
       "bit_tag": "Program:MainProgram.Alarm",
       "description_tag": "Program:MainProgram.AlarmDescription",
-      "banner": {"x": 10, "y": 10, "width": 560, "height": 50}
+      "banner": {
+        "x": 10,
+        "y": 10,
+        "width": 560,
+        "height": 50
+      }
     },
     "batch_report": {
       "output_directory": "C:\\MachineReports",
       "trigger_tag": "",
       "rows": [
-        {"label": "Total Inspected",                 "tag": "Program:MainProgram.Total_Inspected)"},
-        {"label": "Total Passed",                    "tag": "Program:MainProgram.Total_Passed"},
-        {"label": "Total Defects",                   "tag": "Program:MainProgram.Total_Defects"},
-        {"label": "PIBA Insertion Defects",          "tag": "Program:MainProgram.PIBA_Insertion_Defects"},
-        {"label": "Damaged Fins Defects",            "tag": "Program:MainProgram.Damaged_Fin_Defects"},
-        {"label": "Improper Straw Position Defects", "tag": "Program:MainProgram.Straw_Position_Defects"},
-        {"label": "Reject Rate (%)",
-         "formula": "round(defects / inspected * 100, 2) if inspected else 0",
-         "vars":    {"defects": "Program:MainProgram.Total_Defects", "inspected": "Program:MainProgram.Total_Inspected"},
-         "format":  ".2f"},
-        {"label": "Batch ID",                        "tag": "Program:MainProgram.Batch_ID"},
-        {"label": "Product Code",                    "tag": "Program:MainProgram.Product_Code"},
-        {"label": "Operator Notes",                  "static": "Program:MainProgram.Operator_Notes"}
+        {
+          "label": "Total Inspected",
+          "tag": "Program:MainProgram.Total_Inspected)"
+        },
+        {
+          "label": "Total Passed",
+          "tag": "Program:MainProgram.Total_Passed"
+        },
+        {
+          "label": "Total Defects",
+          "tag": "Program:MainProgram.Total_Defects"
+        },
+        {
+          "label": "PIBA Insertion Defects",
+          "tag": "Program:MainProgram.PIBA_Insertion_Defects"
+        },
+        {
+          "label": "Damaged Fins Defects",
+          "tag": "Program:MainProgram.Damaged_Fin_Defects"
+        },
+        {
+          "label": "Improper Straw Position Defects",
+          "tag": "Program:MainProgram.Straw_Position_Defects"
+        },
+        {
+          "label": "Reject Rate (%)",
+          "formula": "round(defects / inspected * 100, 2) if inspected else 0",
+          "vars": {
+            "defects": "Program:MainProgram.Total_Defects",
+            "inspected": "Program:MainProgram.Total_Inspected"
+          },
+          "format": ".2f"
+        },
+        {
+          "label": "Batch ID",
+          "tag": "Program:MainProgram.Batch_ID"
+        },
+        {
+          "label": "Product Code",
+          "tag": "Program:MainProgram.Product_Code"
+        },
+        {
+          "label": "Operator Notes",
+          "static": "Program:MainProgram.Operator_Notes"
+        }
       ]
     },
     "theme": {
       "background": "#1a1a2e",
-      "accent":     "#00bcd4",
-      "on_color":   "#00e676",
-      "off_color":  "#b71c1c",
-      "text":       "#e0e0e0",
-      "panel_bg":   "#0d0d1a"
+      "accent": "#00bcd4",
+      "on_color": "#00e676",
+      "off_color": "#b71c1c",
+      "text": "#e0e0e0",
+      "panel_bg": "#0d0d1a"
     },
     "diagram": {
       "enabled": true,
@@ -84,119 +130,748 @@
       "indicators": [],
       "buttons": [
         {
-          "label": "Simulate Index",
-          "x": 751, "y": 148, "width": 120, "height": 50,
-          "font_size": 12, "font_bold": false,
-          "color_on": "#00e676", "color_off": "#30302e", "text_color": "#ffffff",
-          "write_tag": "Program:MainProgram.SimulateIndex",
-          "state_tag": "Program:MainProgram.SimulateIndex",
-          "momentary": false
-        },
-        {
           "label": "Inspect On",
-          "x": 0, "y": 0, "width": 120, "height": 50,
-          "font_size": 12, "font_bold": false,
-          "color_on": "#00e676", "color_off": "#b71c1c", "text_color": "#ffffff",
+          "x": 0,
+          "y": 0,
+          "width": 120,
+          "height": 50,
+          "font_size": 12,
+          "font_bold": false,
+          "color_on": "#00e676",
+          "color_off": "#b71c1c",
+          "text_color": "#ffffff",
           "write_tag": "Program:MainProgram.InspectOn",
           "state_tag": "Program:MainProgram.InspectOn",
           "momentary": false
         },
         {
           "label": "IV Result",
-          "x": 513, "y": 18, "width": 120, "height": 50,
-          "font_size": 12, "font_bold": false,
-          "color_on": "#00e676", "color_off": "#b71c1c", "text_color": "#ffffff",
+          "x": 513,
+          "y": 18,
+          "width": 120,
+          "height": 50,
+          "font_size": 12,
+          "font_bold": false,
+          "color_on": "#00e676",
+          "color_off": "#b71c1c",
+          "text_color": "#ffffff",
           "write_tag": "Program:MainProgram.IV_InspectResult",
           "state_tag": "Program:MainProgram.IV_InspectResult",
           "momentary": false
         },
         {
           "label": "VS1 Result",
-          "x": 117, "y": 554, "width": 120, "height": 50,
-          "font_size": 12, "font_bold": false,
-          "color_on": "#00e676", "color_off": "#b71c1c", "text_color": "#ffffff",
+          "x": 117,
+          "y": 554,
+          "width": 120,
+          "height": 50,
+          "font_size": 12,
+          "font_bold": false,
+          "color_on": "#00e676",
+          "color_off": "#b71c1c",
+          "text_color": "#ffffff",
           "write_tag": "Program:MainProgram.VS1_InspectResult",
           "state_tag": "Program:MainProgram.VS1_InspectResult",
           "momentary": false
         },
         {
           "label": "VS2 Result",
-          "x": 201, "y": 665, "width": 120, "height": 50,
-          "font_size": 12, "font_bold": false,
-          "color_on": "#00e676", "color_off": "#b71c1c", "text_color": "#ffffff",
+          "x": 201,
+          "y": 665,
+          "width": 120,
+          "height": 50,
+          "font_size": 12,
+          "font_bold": false,
+          "color_on": "#00e676",
+          "color_off": "#b71c1c",
+          "text_color": "#ffffff",
           "write_tag": "Program:MainProgram.VS2_InspectResult",
           "state_tag": "Program:MainProgram.VS2_InspectResult",
           "momentary": false
-        },
-        {
-          "label": "Generate Report",
-          "x": 1066, "y": 121, "width": 136, "height": 50,
-          "font_size": 12, "font_bold": false,
-          "color_on": "#00e676", "color_off": "#bdbdbd", "text_color": "#ffffff",
-          "write_tag": "Program:MainProgram.batch_report_trigger",
-          "state_tag": "Program:MainProgram.batch_report_trigger",
-          "momentary": true
         }
       ],
       "text_labels": [
-        { "text": "Batch Statistics:", "x": 1217, "y": 70,  "font_size": 20, "bold": false, "color": "#ffffff" },
-        { "text": "Batch ID:",         "x": 1222, "y": 159, "font_size": 12, "bold": false, "color": "#ffffff" },
-        { "text": "Product Code:",     "x": 1187, "y": 218, "font_size": 12, "bold": false, "color": "#ffffff" },
-        { "text": "Total Inspected:",  "x": 1174, "y": 276, "font_size": 12, "bold": false, "color": "#ffffff" },
-        { "text": "Total Passed:",     "x": 1195, "y": 338, "font_size": 12, "bold": false, "color": "#ffffff" },
-        { "text": "Total Defects:",    "x": 1192, "y": 398, "font_size": 12, "bold": false, "color": "#ffffff" },
-        { "text": "PIBA Insert Defects:",      "x": 1166, "y": 457, "font_size": 12, "bold": false, "color": "#ffffff" },
-        { "text": "Damaged Fins:",             "x": 1203, "y": 518, "font_size": 12, "bold": false, "color": "#ffffff" },
-        { "text": "Straw Position Defects:",   "x": 1146, "y": 577, "font_size": 12, "bold": false, "color": "#ffffff" },
-        { "text": "Operator Notes:",           "x": 1133, "y": 628, "font_size": 12, "bold": false, "color": "#ffffff" },
-        { "text": "(click to add)",            "x": 1155, "y": 645, "font_size": 12, "bold": false, "color": "#ffffff" }
+        {
+          "text": "Batch Statistics:",
+          "x": 1186,
+          "y": 1,
+          "font_size": 20,
+          "bold": false,
+          "color": "#ffffff"
+        },
+        {
+          "text": "Batch ID:",
+          "x": 1196,
+          "y": 78,
+          "font_size": 12,
+          "bold": false,
+          "color": "#ffffff"
+        },
+        {
+          "text": "Product Code:",
+          "x": 1150,
+          "y": 141,
+          "font_size": 12,
+          "bold": false,
+          "color": "#ffffff"
+        },
+        {
+          "text": "Total Inspected:",
+          "x": 1137,
+          "y": 197,
+          "font_size": 12,
+          "bold": false,
+          "color": "#ffffff"
+        },
+        {
+          "text": "Total Passed:",
+          "x": 1164,
+          "y": 259,
+          "font_size": 12,
+          "bold": false,
+          "color": "#ffffff"
+        },
+        {
+          "text": "Total Defects:",
+          "x": 1154,
+          "y": 319,
+          "font_size": 12,
+          "bold": false,
+          "color": "#ffffff"
+        },
+        {
+          "text": "PIBA Insert Defects:",
+          "x": 1120,
+          "y": 375,
+          "font_size": 12,
+          "bold": false,
+          "color": "#ffffff"
+        },
+        {
+          "text": "Damaged Fins:",
+          "x": 1169,
+          "y": 439,
+          "font_size": 12,
+          "bold": false,
+          "color": "#ffffff"
+        },
+        {
+          "text": "Straw Position Defects:",
+          "x": 1089,
+          "y": 497,
+          "font_size": 12,
+          "bold": false,
+          "color": "#ffffff"
+        },
+        {
+          "text": "Operator Notes:",
+          "x": 1095,
+          "y": 549,
+          "font_size": 12,
+          "bold": false,
+          "color": "#ffffff"
+        },
+        {
+          "text": "(click to add)",
+          "x": 1112,
+          "y": 572,
+          "font_size": 12,
+          "bold": false,
+          "color": "#ffffff"
+        }
       ],
       "numeric_displays": [
-        { "tag": "Program:MainProgram.Batch_ID",               "x": 1304, "y": 152, "width": 140, "height": 52, "font_size": 18, "color": "#00bcd4", "bg_color": "#0a0a1a" },
-        { "tag": "Program:MainProgram.Product_Code",           "x": 1304, "y": 212, "width": 140, "height": 52, "font_size": 18, "color": "#00bcd4", "bg_color": "#0a0a1a" },
-        { "tag": "Program:MainProgram.Total_Inspected",        "x": 1304, "y": 272, "width": 140, "height": 52, "font_size": 18, "color": "#00bcd4", "bg_color": "#0a0a1a" },
-        { "tag": "Program:MainProgram.Total_Passed",           "x": 1304, "y": 332, "width": 140, "height": 52, "font_size": 18, "color": "#00bcd4", "bg_color": "#0a0a1a" },
-        { "tag": "Program:MainProgram.Total_Defects",          "x": 1304, "y": 392, "width": 140, "height": 52, "font_size": 18, "color": "#00bcd4", "bg_color": "#0a0a1a" },
-        { "tag": "Program:MainProgram.PIBA_Insertion_Defects", "x": 1324, "y": 452, "width": 140, "height": 52, "font_size": 18, "color": "#00bcd4", "bg_color": "#0a0a1a" },
-        { "tag": "Program:MainProgram.Damaged_Fins_Defects",   "x": 1324, "y": 512, "width": 140, "height": 52, "font_size": 18, "color": "#00bcd4", "bg_color": "#0a0a1a" },
-        { "tag": "Program:MainProgram.Straw_Position_Defects", "x": 1324, "y": 572, "width": 140, "height": 52, "font_size": 18, "color": "#00bcd4", "bg_color": "#0a0a1a" }
+        {
+          "tag": "Program:MainProgram.Batch_ID",
+          "x": 1314,
+          "y": 83,
+          "width": 140,
+          "height": 52,
+          "font_size": 18,
+          "color": "#00bcd4",
+          "bg_color": "#0a0a1a"
+        },
+        {
+          "tag": "Program:MainProgram.Product_Code",
+          "x": 1314,
+          "y": 143,
+          "width": 140,
+          "height": 52,
+          "font_size": 18,
+          "color": "#00bcd4",
+          "bg_color": "#0a0a1a"
+        },
+        {
+          "tag": "Program:MainProgram.Total_Inspected",
+          "x": 1314,
+          "y": 203,
+          "width": 140,
+          "height": 52,
+          "font_size": 18,
+          "color": "#00bcd4",
+          "bg_color": "#0a0a1a"
+        },
+        {
+          "tag": "Program:MainProgram.Total_Passed",
+          "x": 1314,
+          "y": 263,
+          "width": 140,
+          "height": 52,
+          "font_size": 18,
+          "color": "#00bcd4",
+          "bg_color": "#0a0a1a"
+        },
+        {
+          "tag": "Program:MainProgram.Total_Defects",
+          "x": 1314,
+          "y": 323,
+          "width": 140,
+          "height": 52,
+          "font_size": 18,
+          "color": "#00bcd4",
+          "bg_color": "#0a0a1a"
+        },
+        {
+          "tag": "Program:MainProgram.PIBA_Insertion_Defects",
+          "x": 1334,
+          "y": 383,
+          "width": 140,
+          "height": 52,
+          "font_size": 18,
+          "color": "#00bcd4",
+          "bg_color": "#0a0a1a"
+        },
+        {
+          "tag": "Program:MainProgram.Damaged_Fins_Defects",
+          "x": 1334,
+          "y": 443,
+          "width": 140,
+          "height": 52,
+          "font_size": 18,
+          "color": "#00bcd4",
+          "bg_color": "#0a0a1a"
+        },
+        {
+          "tag": "Program:MainProgram.Straw_Position_Defects",
+          "x": 1334,
+          "y": 503,
+          "width": 140,
+          "height": 52,
+          "font_size": 18,
+          "color": "#00bcd4",
+          "bg_color": "#0a0a1a"
+        }
       ],
       "multistate_indicators": [
-        { "tag": "Program:MainProgram.Bottle[1]",  "x": 449, "y": 138, "size": 30, "default_color": "#444444", "states": [{"value": 0, "color": "#b71c1c"}, {"value": 1, "color": "#ffb300"}, {"value": 2, "color": "#00e676"}] },
-        { "tag": "Program:MainProgram.Bottle[2]",  "x": 483, "y": 260, "size": 30, "default_color": "#444444", "states": [{"value": 0, "color": "#b71c1c"}, {"value": 1, "color": "#ffb300"}, {"value": 2, "color": "#00e676"}] },
-        { "tag": "Program:MainProgram.Bottle[3]",  "x": 390, "y": 350, "size": 30, "default_color": "#444444", "states": [{"value": 0, "color": "#b71c1c"}, {"value": 1, "color": "#ffb300"}, {"value": 2, "color": "#00e676"}] },
-        { "tag": "Program:MainProgram.Bottle[4]",  "x": 364, "y": 432, "size": 30, "default_color": "#444444", "states": [{"value": 0, "color": "#b71c1c"}, {"value": 1, "color": "#ffb300"}, {"value": 2, "color": "#00e676"}] },
-        { "tag": "Program:MainProgram.Bottle[5]",  "x": 396, "y": 520, "size": 30, "default_color": "#444444", "states": [{"value": 0, "color": "#b71c1c"}, {"value": 1, "color": "#ffb300"}, {"value": 2, "color": "#00e676"}] },
-        { "tag": "Program:MainProgram.Bottle[6]",  "x": 481, "y": 563, "size": 30, "default_color": "#444444", "states": [{"value": 0, "color": "#b71c1c"}, {"value": 1, "color": "#ffb300"}, {"value": 2, "color": "#00e676"}] },
-        { "tag": "Program:MainProgram.Bottle[7]",  "x": 570, "y": 532, "size": 30, "default_color": "#444444", "states": [{"value": 0, "color": "#b71c1c"}, {"value": 1, "color": "#ffb300"}, {"value": 2, "color": "#00e676"}] },
-        { "tag": "Program:MainProgram.Bottle[8]",  "x": 611, "y": 447, "size": 30, "default_color": "#444444", "states": [{"value": 0, "color": "#b71c1c"}, {"value": 1, "color": "#ffb300"}, {"value": 2, "color": "#00e676"}] },
-        { "tag": "Program:MainProgram.Bottle[9]",  "x": 661, "y": 365, "size": 30, "default_color": "#444444", "states": [{"value": 0, "color": "#b71c1c"}, {"value": 1, "color": "#ffb300"}, {"value": 2, "color": "#00e676"}] },
-        { "tag": "Program:MainProgram.Bottle[10]", "x": 756, "y": 331, "size": 30, "default_color": "#444444", "states": [{"value": 0, "color": "#b71c1c"}, {"value": 1, "color": "#ffb300"}, {"value": 2, "color": "#00e676"}] },
-        { "tag": "Program:MainProgram.Bottle[11]", "x": 847, "y": 389, "size": 30, "default_color": "#444444", "states": [{"value": 0, "color": "#b71c1c"}, {"value": 1, "color": "#ffb300"}, {"value": 2, "color": "#00e676"}] },
-        { "tag": "Program:MainProgram.Bottle[12]", "x": 859, "y": 474, "size": 30, "default_color": "#444444", "states": [{"value": 0, "color": "#b71c1c"}, {"value": 1, "color": "#ffb300"}, {"value": 2, "color": "#00e676"}] },
-        { "tag": "Program:MainProgram.Bottle[13]", "x": 803, "y": 556, "size": 30, "default_color": "#444444", "states": [{"value": 0, "color": "#b71c1c"}, {"value": 1, "color": "#ffb300"}, {"value": 2, "color": "#00e676"}] },
-        { "tag": "Program:MainProgram.Bottle[14]", "x": 720, "y": 602, "size": 30, "default_color": "#444444", "states": [{"value": 0, "color": "#b71c1c"}, {"value": 1, "color": "#ffb300"}, {"value": 2, "color": "#00e676"}] },
-        { "tag": "Program:MainProgram.Bottle[15]", "x": 634, "y": 616, "size": 30, "default_color": "#444444", "states": [{"value": 0, "color": "#b71c1c"}, {"value": 1, "color": "#ffb300"}, {"value": 2, "color": "#00e676"}] },
-        { "tag": "Program:MainProgram.Bottle[16]", "x": 582, "y": 686, "size": 30, "default_color": "#444444", "states": [{"value": 0, "color": "#b71c1c"}, {"value": 1, "color": "#ffb300"}, {"value": 2, "color": "#00e676"}] },
-        { "tag": "Program:MainProgram.Bottle[17]", "x": 592, "y": 766, "size": 30, "default_color": "#444444", "states": [{"value": 0, "color": "#b71c1c"}, {"value": 1, "color": "#ffb300"}, {"value": 2, "color": "#00e676"}] },
-        { "tag": "Program:MainProgram.Bottle[18]", "x": 668, "y": 809, "size": 30, "default_color": "#444444", "states": [{"value": 0, "color": "#b71c1c"}, {"value": 1, "color": "#ffb300"}, {"value": 2, "color": "#00e676"}] },
-        { "tag": "Program:MainProgram.Bottle[19]", "x": 761, "y": 809, "size": 30, "default_color": "#444444", "states": [{"value": 0, "color": "#b71c1c"}, {"value": 1, "color": "#ffb300"}, {"value": 2, "color": "#00e676"}] },
-        { "tag": "Program:MainProgram.Bottle[20]", "x": 851, "y": 809, "size": 30, "default_color": "#444444", "states": [{"value": 0, "color": "#b71c1c"}, {"value": 1, "color": "#ffb300"}, {"value": 2, "color": "#00e676"}] },
-        { "tag": "Program:MainProgram.Bottle[21]", "x": 946, "y": 809, "size": 30, "default_color": "#444444", "states": [{"value": 0, "color": "#b71c1c"}, {"value": 1, "color": "#ffb300"}, {"value": 2, "color": "#00e676"}] },
-        { "tag": "Program:MainProgram.Bottle[22]", "x": 1030, "y": 809, "size": 30, "default_color": "#444444", "states": [{"value": 0, "color": "#b71c1c"}, {"value": 1, "color": "#ffb300"}, {"value": 2, "color": "#00e676"}] },
-        { "tag": "Program:MainProgram.Bottle[23]", "x": 1114, "y": 809, "size": 30, "default_color": "#444444", "states": [{"value": 0, "color": "#b71c1c"}, {"value": 1, "color": "#ffb300"}, {"value": 2, "color": "#00e676"}] }
+        {
+          "tag": "Program:MainProgram.Bottle[1]",
+          "x": 449,
+          "y": 138,
+          "size": 30,
+          "default_color": "#444444",
+          "states": [
+            {
+              "value": 0,
+              "color": "#b71c1c"
+            },
+            {
+              "value": 1,
+              "color": "#ffb300"
+            },
+            {
+              "value": 2,
+              "color": "#00e676"
+            }
+          ]
+        },
+        {
+          "tag": "Program:MainProgram.Bottle[2]",
+          "x": 483,
+          "y": 260,
+          "size": 30,
+          "default_color": "#444444",
+          "states": [
+            {
+              "value": 0,
+              "color": "#b71c1c"
+            },
+            {
+              "value": 1,
+              "color": "#ffb300"
+            },
+            {
+              "value": 2,
+              "color": "#00e676"
+            }
+          ]
+        },
+        {
+          "tag": "Program:MainProgram.Bottle[3]",
+          "x": 390,
+          "y": 350,
+          "size": 30,
+          "default_color": "#444444",
+          "states": [
+            {
+              "value": 0,
+              "color": "#b71c1c"
+            },
+            {
+              "value": 1,
+              "color": "#ffb300"
+            },
+            {
+              "value": 2,
+              "color": "#00e676"
+            }
+          ]
+        },
+        {
+          "tag": "Program:MainProgram.Bottle[4]",
+          "x": 364,
+          "y": 432,
+          "size": 30,
+          "default_color": "#444444",
+          "states": [
+            {
+              "value": 0,
+              "color": "#b71c1c"
+            },
+            {
+              "value": 1,
+              "color": "#ffb300"
+            },
+            {
+              "value": 2,
+              "color": "#00e676"
+            }
+          ]
+        },
+        {
+          "tag": "Program:MainProgram.Bottle[5]",
+          "x": 396,
+          "y": 520,
+          "size": 30,
+          "default_color": "#444444",
+          "states": [
+            {
+              "value": 0,
+              "color": "#b71c1c"
+            },
+            {
+              "value": 1,
+              "color": "#ffb300"
+            },
+            {
+              "value": 2,
+              "color": "#00e676"
+            }
+          ]
+        },
+        {
+          "tag": "Program:MainProgram.Bottle[6]",
+          "x": 481,
+          "y": 563,
+          "size": 30,
+          "default_color": "#444444",
+          "states": [
+            {
+              "value": 0,
+              "color": "#b71c1c"
+            },
+            {
+              "value": 1,
+              "color": "#ffb300"
+            },
+            {
+              "value": 2,
+              "color": "#00e676"
+            }
+          ]
+        },
+        {
+          "tag": "Program:MainProgram.Bottle[7]",
+          "x": 570,
+          "y": 532,
+          "size": 30,
+          "default_color": "#444444",
+          "states": [
+            {
+              "value": 0,
+              "color": "#b71c1c"
+            },
+            {
+              "value": 1,
+              "color": "#ffb300"
+            },
+            {
+              "value": 2,
+              "color": "#00e676"
+            }
+          ]
+        },
+        {
+          "tag": "Program:MainProgram.Bottle[8]",
+          "x": 611,
+          "y": 447,
+          "size": 30,
+          "default_color": "#444444",
+          "states": [
+            {
+              "value": 0,
+              "color": "#b71c1c"
+            },
+            {
+              "value": 1,
+              "color": "#ffb300"
+            },
+            {
+              "value": 2,
+              "color": "#00e676"
+            }
+          ]
+        },
+        {
+          "tag": "Program:MainProgram.Bottle[9]",
+          "x": 661,
+          "y": 365,
+          "size": 30,
+          "default_color": "#444444",
+          "states": [
+            {
+              "value": 0,
+              "color": "#b71c1c"
+            },
+            {
+              "value": 1,
+              "color": "#ffb300"
+            },
+            {
+              "value": 2,
+              "color": "#00e676"
+            }
+          ]
+        },
+        {
+          "tag": "Program:MainProgram.Bottle[10]",
+          "x": 756,
+          "y": 331,
+          "size": 30,
+          "default_color": "#444444",
+          "states": [
+            {
+              "value": 0,
+              "color": "#b71c1c"
+            },
+            {
+              "value": 1,
+              "color": "#ffb300"
+            },
+            {
+              "value": 2,
+              "color": "#00e676"
+            }
+          ]
+        },
+        {
+          "tag": "Program:MainProgram.Bottle[11]",
+          "x": 847,
+          "y": 389,
+          "size": 30,
+          "default_color": "#444444",
+          "states": [
+            {
+              "value": 0,
+              "color": "#b71c1c"
+            },
+            {
+              "value": 1,
+              "color": "#ffb300"
+            },
+            {
+              "value": 2,
+              "color": "#00e676"
+            }
+          ]
+        },
+        {
+          "tag": "Program:MainProgram.Bottle[12]",
+          "x": 859,
+          "y": 474,
+          "size": 30,
+          "default_color": "#444444",
+          "states": [
+            {
+              "value": 0,
+              "color": "#b71c1c"
+            },
+            {
+              "value": 1,
+              "color": "#ffb300"
+            },
+            {
+              "value": 2,
+              "color": "#00e676"
+            }
+          ]
+        },
+        {
+          "tag": "Program:MainProgram.Bottle[13]",
+          "x": 803,
+          "y": 556,
+          "size": 30,
+          "default_color": "#444444",
+          "states": [
+            {
+              "value": 0,
+              "color": "#b71c1c"
+            },
+            {
+              "value": 1,
+              "color": "#ffb300"
+            },
+            {
+              "value": 2,
+              "color": "#00e676"
+            }
+          ]
+        },
+        {
+          "tag": "Program:MainProgram.Bottle[14]",
+          "x": 720,
+          "y": 602,
+          "size": 30,
+          "default_color": "#444444",
+          "states": [
+            {
+              "value": 0,
+              "color": "#b71c1c"
+            },
+            {
+              "value": 1,
+              "color": "#ffb300"
+            },
+            {
+              "value": 2,
+              "color": "#00e676"
+            }
+          ]
+        },
+        {
+          "tag": "Program:MainProgram.Bottle[15]",
+          "x": 634,
+          "y": 616,
+          "size": 30,
+          "default_color": "#444444",
+          "states": [
+            {
+              "value": 0,
+              "color": "#b71c1c"
+            },
+            {
+              "value": 1,
+              "color": "#ffb300"
+            },
+            {
+              "value": 2,
+              "color": "#00e676"
+            }
+          ]
+        },
+        {
+          "tag": "Program:MainProgram.Bottle[16]",
+          "x": 582,
+          "y": 686,
+          "size": 30,
+          "default_color": "#444444",
+          "states": [
+            {
+              "value": 0,
+              "color": "#b71c1c"
+            },
+            {
+              "value": 1,
+              "color": "#ffb300"
+            },
+            {
+              "value": 2,
+              "color": "#00e676"
+            }
+          ]
+        },
+        {
+          "tag": "Program:MainProgram.Bottle[17]",
+          "x": 592,
+          "y": 766,
+          "size": 30,
+          "default_color": "#444444",
+          "states": [
+            {
+              "value": 0,
+              "color": "#b71c1c"
+            },
+            {
+              "value": 1,
+              "color": "#ffb300"
+            },
+            {
+              "value": 2,
+              "color": "#00e676"
+            }
+          ]
+        },
+        {
+          "tag": "Program:MainProgram.Bottle[18]",
+          "x": 668,
+          "y": 809,
+          "size": 30,
+          "default_color": "#444444",
+          "states": [
+            {
+              "value": 0,
+              "color": "#b71c1c"
+            },
+            {
+              "value": 1,
+              "color": "#ffb300"
+            },
+            {
+              "value": 2,
+              "color": "#00e676"
+            }
+          ]
+        },
+        {
+          "tag": "Program:MainProgram.Bottle[19]",
+          "x": 761,
+          "y": 809,
+          "size": 30,
+          "default_color": "#444444",
+          "states": [
+            {
+              "value": 0,
+              "color": "#b71c1c"
+            },
+            {
+              "value": 1,
+              "color": "#ffb300"
+            },
+            {
+              "value": 2,
+              "color": "#00e676"
+            }
+          ]
+        },
+        {
+          "tag": "Program:MainProgram.Bottle[20]",
+          "x": 851,
+          "y": 809,
+          "size": 30,
+          "default_color": "#444444",
+          "states": [
+            {
+              "value": 0,
+              "color": "#b71c1c"
+            },
+            {
+              "value": 1,
+              "color": "#ffb300"
+            },
+            {
+              "value": 2,
+              "color": "#00e676"
+            }
+          ]
+        },
+        {
+          "tag": "Program:MainProgram.Bottle[21]",
+          "x": 946,
+          "y": 809,
+          "size": 30,
+          "default_color": "#444444",
+          "states": [
+            {
+              "value": 0,
+              "color": "#b71c1c"
+            },
+            {
+              "value": 1,
+              "color": "#ffb300"
+            },
+            {
+              "value": 2,
+              "color": "#00e676"
+            }
+          ]
+        },
+        {
+          "tag": "Program:MainProgram.Bottle[22]",
+          "x": 1030,
+          "y": 809,
+          "size": 30,
+          "default_color": "#444444",
+          "states": [
+            {
+              "value": 0,
+              "color": "#b71c1c"
+            },
+            {
+              "value": 1,
+              "color": "#ffb300"
+            },
+            {
+              "value": 2,
+              "color": "#00e676"
+            }
+          ]
+        },
+        {
+          "tag": "Program:MainProgram.Bottle[23]",
+          "x": 1114,
+          "y": 809,
+          "size": 30,
+          "default_color": "#444444",
+          "states": [
+            {
+              "value": 0,
+              "color": "#b71c1c"
+            },
+            {
+              "value": 1,
+              "color": "#ffb300"
+            },
+            {
+              "value": 2,
+              "color": "#00e676"
+            }
+          ]
+        }
       ],
       "numeric_inputs": [],
       "string_displays": [],
       "string_inputs": [
         {
-          "write_tag":   "Program:MainProgram.Operator_Notes",
+          "write_tag": "Program:MainProgram.Operator_Notes",
           "display_tag": "Program:MainProgram.Operator_Notes",
           "label": "",
-          "x": 1268, "y": 632, "width": 200, "height": 52,
-          "font_size": 14, "color": "#00e5ff", "bg_color": "#0a0a1a"
+          "x": 1278,
+          "y": 563,
+          "width": 200,
+          "height": 52,
+          "font_size": 14,
+          "color": "#00e5ff",
+          "bg_color": "#0a0a1a"
         }
-      ]
+      ],
+      "alarm_indicator": {
+        "x": 801,
+        "y": 27,
+        "width": 300,
+        "height": 60,
+        "bit_tag": "Program:MainProgram.Alarm",
+        "description_tag": "Program:MainProgram.AlarmDescription",
+        "count": 50
+      }
     }
   },
   "photos": {
@@ -204,15 +879,5 @@
     "max_photos_displayed": 200,
     "photo_export_limit": 1000,
     "filename_pattern": "(?P<camera>[A-Za-z0-9]+)_(?P<date>\\d{8})_(?P<time>\\d{6})_(?P<part>[^.]+)"
-  },
-  "photo_cleanup": {
-    "enabled": true,
-    "interval_seconds": 15,
-    "min_age_seconds": 4,
-    "folders": {
-      "cam1": {"target": 500, "upper": 550, "lower": 450, "max_age_hours": 24},
-      "cam2": {"target": 500, "upper": 550, "lower": 450, "max_age_hours": 24},
-      "cam3": {"target": 500, "upper": 550, "lower": 450, "max_age_hours": 24}
-    }
   }
 }
