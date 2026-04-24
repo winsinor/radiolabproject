@@ -7,7 +7,7 @@
 ```
 ┌─────────────────────────────────────────────────────────────────────┐
 │  PIBA Inspection  [START BATCH] [END BATCH]  ● PLC Connected        │
-│                   [PHOTOS] [EXPORT] [RECIPES] [EDIT DIAGRAM] [LOGIN] │
+│                   [PHOTOS] [EXPORT] [RECIPES] [SETTINGS] [LOGIN]    │
 ├─────────────────────────────────────────────────────────────────────┤
 │                                                                     │
 │   Machine Diagram                        │  Camera Strip           │
@@ -72,7 +72,7 @@ The system logs you out automatically after a period of inactivity. Any changes 
 | Default | No login required | View all data, view photos |
 | **Supervisor** | Shift leads | Load recipes, start and end batches |
 | **Mechanic** | Technicians | Edit and save recipe values |
-| **Admin** | Engineers | Edit diagram layout, manage users, exit to desktop |
+| **Admin** | Engineers | Edit diagram layout, manage users, adjust settings, exit to desktop |
 
 ---
 
@@ -140,7 +140,7 @@ The Export dialog copies photos and batch report CSVs to a USB drive or any fold
 2. Tap **EXPORT** in the header.
 3. Set the **date/time range** to cover the files you want.
 4. Use **Filename contains** to narrow results if needed (leave blank for all).
-5. Check **Photos** and/or **CSV result files** as needed.
+5. Check **Photos** and/or **CSV result files** as needed. Both are unchecked by default — you must select what you want each time.
 6. The **Destination** section should auto-detect your USB drive. If it doesn't appear, tap **Refresh**. You can also tap **Browse…** to pick any folder manually.
 7. The preview line shows how many files match. Tap **Export** and confirm.
 

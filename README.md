@@ -12,7 +12,9 @@ A touchscreen-optimised industrial HMI (Human-Machine Interface) built with Pyth
 - **Recipe management** — browse, edit, and load up to 50 recipes stored in the PLC; touch-keyboard entry for all fields
 - **Batch reporting** — CSV report written to `C:\MachineReports` at end of each batch; includes production counters, reject rate, and full operator audit trail
 - **Photo strip** — displays the most recent image from each camera (IV3, VS1, VS2); tap to enlarge and navigate history
-- **Export** — copies photos and CSV reports to a USB drive or any chosen folder, with date-range and filename filters
+- **Export** — copies photos and CSV reports to a USB drive or any chosen folder, with date-range and filename filters; file type selection defaults to unchecked so the operator chooses each time
+- **Photo cleanup** — optional background service that automatically deletes old camera images by count (upper/lower watermark) and age; configured per camera folder; disabled by default
+- **Settings dialog** — all configuration fields editable from within the HMI via the Settings button (no need to hand-edit config.json); includes PLC tags, camera tags, batch report rows, alarm/recipe settings, and cleanup config
 - **User management** — four-tier role system (Default → Supervisor → Mechanic → Admin); audit log records every PLC write with before/after values and the logged-in username
 - **Auto-logout** — configurable inactivity timeout; session report written on logout, auto-logout, and application exit
 - **Bypass / Inspection toggle** — Admin-gated PLC bit write to switch between inspection and bypass mode
@@ -50,7 +52,7 @@ Python packages (installed by `install.bat`):
 
 ## Configuration
 
-All settings live in `config.json`. Run `edit_config.bat` to open it in Notepad, or edit it directly. Key fields:
+All settings are editable from within the HMI via the **Settings** button (Admin required). They can also be edited in `config.json` directly — run `edit_config.bat` to open it in Notepad. Key fields:
 
 | Section | Field | Description |
 |---------|-------|-------------|
@@ -65,6 +67,7 @@ All settings live in `config.json`. Run `edit_config.bat` to open it in Notepad,
 | `hmi.batch_report` | `rows` | Tag paths for each row in the batch report |
 | `hmi.diagram` | `enabled` / `image` | Enable the diagram view and set the background image filename |
 | `photos` | `watch_directory` | Folder the camera software writes images to |
+| `photo_cleanup` | `enabled` / `folders` | Auto-delete old camera images; set per-folder watermarks and max age; **disabled by default** |
 
 ---
 
@@ -80,7 +83,7 @@ Or directly:
 python main.py
 ```
 
-The launcher auto-restarts on unexpected exit. To exit to the Windows desktop without triggering a restart, use **Edit Diagram → Exit to Desktop**.
+The launcher auto-restarts on unexpected exit. To exit to the Windows desktop without triggering a restart, use **Settings → Exit to Desktop** (Admin required).
 
 ---
 
@@ -115,7 +118,11 @@ The launcher auto-restarts on unexpected exit. To exit to the Windows desktop wi
 │   └── poller.py            # Background QThread that polls the PLC
 │
 ├── photos/
-│   └── photo_manager.py     # Scans watch directory, parses filenames
+│   ├── photo_manager.py     # Scans watch directory, parses filenames
+│   └── cleanup.py           # Dual-retention cleanup worker (count + age)
+│
+├── tools/
+│   └── config_editor.py     # Full settings dialog (opened via Settings button)
 │
 └── utils/
     ├── audit.py             # In-memory audit log (write events + timestamps)
