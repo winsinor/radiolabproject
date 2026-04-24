@@ -20,8 +20,9 @@ from PyQt5.QtWidgets import (
     QApplication, QDialog, QDialogButtonBox, QFileDialog,
     QWidget, QTabWidget,
     QVBoxLayout, QHBoxLayout, QFormLayout, QGroupBox,
-    QLabel, QLineEdit, QSpinBox, QCheckBox, QPushButton,
+    QLabel, QLineEdit, QSpinBox, QDoubleSpinBox, QCheckBox, QPushButton,
     QListWidget, QMessageBox, QColorDialog, QSizePolicy,
+    QRadioButton, QScrollArea, QTextEdit,
 )
 
 # Default path used when running standalone
@@ -113,6 +114,14 @@ def _list_section(title, fmt_fn):
     return box, lst, add_btn, edit_btn, rm_btn, _refresh
 
 
+def _scrolled(widget):
+    """Wrap a widget in a QScrollArea and return the scroll area."""
+    scroll = QScrollArea()
+    scroll.setWidgetResizable(True)
+    scroll.setWidget(widget)
+    return scroll
+
+
 # ---------------------------------------------------------------------------
 # Edit dialogs
 # ---------------------------------------------------------------------------
@@ -178,6 +187,187 @@ class TagEditDialog(QDialog):
         return d
 
 
+class BatchRowDialog(QDialog):
+    """Add / edit a single batch report row (tag | formula | static)."""
+
+    def __init__(self, data=None, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle("Edit Row" if data else "Add Row")
+        self.setMinimumWidth(480)
+        main = QVBoxLayout(self)
+
+        lf = QFormLayout()
+        self._label = QLineEdit(data.get("label", "") if data else "")
+        lf.addRow("Label *", self._label)
+        main.addLayout(lf)
+
+        type_row = QHBoxLayout()
+        type_row.addWidget(QLabel("Type:"))
+        self._r_tag     = QRadioButton("PLC Tag")
+        self._r_formula = QRadioButton("Formula")
+        self._r_static  = QRadioButton("Static Text")
+        for r in (self._r_tag, self._r_formula, self._r_static):
+            type_row.addWidget(r)
+        type_row.addStretch()
+        main.addLayout(type_row)
+
+        self._tag_grp = QGroupBox("PLC Tag")
+        tf = QFormLayout(self._tag_grp)
+        self._tag_edit = QLineEdit()
+        self._tag_edit.setPlaceholderText("e.g. Program:MainProgram.Total_Inspected")
+        tf.addRow("Tag", self._tag_edit)
+        main.addWidget(self._tag_grp)
+
+        self._formula_grp = QGroupBox("Formula")
+        ff = QFormLayout(self._formula_grp)
+        self._formula_edit = QLineEdit()
+        self._formula_edit.setPlaceholderText("e.g. round(defects/inspected*100,2) if inspected else 0")
+        self._vars_edit = QTextEdit()
+        self._vars_edit.setFixedHeight(70)
+        self._vars_edit.setPlaceholderText("defects = Program:MainProgram.Defects\ninspected = Program:MainProgram.Inspected")
+        self._format_edit = QLineEdit()
+        self._format_edit.setPlaceholderText(".2f  (optional)")
+        ff.addRow("Formula",   self._formula_edit)
+        ff.addRow("Variables", self._vars_edit)
+        ff.addRow("Format",    self._format_edit)
+        main.addWidget(self._formula_grp)
+
+        self._static_grp = QGroupBox("Static Text")
+        sf = QFormLayout(self._static_grp)
+        self._static_edit = QLineEdit()
+        self._static_edit.setPlaceholderText("Default text or blank")
+        sf.addRow("Value", self._static_edit)
+        main.addWidget(self._static_grp)
+
+        for r in (self._r_tag, self._r_formula, self._r_static):
+            r.toggled.connect(self._sync_visibility)
+
+        if data:
+            self._label.setText(data.get("label", ""))
+            if "formula" in data:
+                self._r_formula.setChecked(True)
+                self._formula_edit.setText(data.get("formula", ""))
+                self._format_edit.setText(data.get("format", ""))
+                self._vars_edit.setPlainText(
+                    "\n".join(f"{k} = {v}" for k, v in data.get("vars", {}).items()))
+            elif "static" in data:
+                self._r_static.setChecked(True)
+                self._static_edit.setText(str(data.get("static", "")))
+            else:
+                self._r_tag.setChecked(True)
+                self._tag_edit.setText(data.get("tag", ""))
+        else:
+            self._r_tag.setChecked(True)
+        self._sync_visibility()
+
+        btns = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
+        btns.accepted.connect(self._accept)
+        btns.rejected.connect(self.reject)
+        main.addWidget(btns)
+
+    def _sync_visibility(self):
+        self._tag_grp.setVisible(self._r_tag.isChecked())
+        self._formula_grp.setVisible(self._r_formula.isChecked())
+        self._static_grp.setVisible(self._r_static.isChecked())
+
+    def _accept(self):
+        if not self._label.text().strip():
+            QMessageBox.warning(self, "Required", "Label cannot be empty.")
+            return
+        self.accept()
+
+    def result_data(self):
+        d = {"label": self._label.text().strip()}
+        if self._r_formula.isChecked():
+            d["formula"] = self._formula_edit.text().strip()
+            fmt = self._format_edit.text().strip()
+            if fmt:
+                d["format"] = fmt
+            vars_dict = {}
+            for line in self._vars_edit.toPlainText().splitlines():
+                if "=" in line:
+                    k, _, v = line.partition("=")
+                    k, v = k.strip(), v.strip()
+                    if k and v:
+                        vars_dict[k] = v
+            if vars_dict:
+                d["vars"] = vars_dict
+        elif self._r_static.isChecked():
+            d["static"] = self._static_edit.text().strip()
+        else:
+            d["tag"] = self._tag_edit.text().strip()
+        return d
+
+
+class FolderCleanupDialog(QDialog):
+    """Add / edit a per-folder photo cleanup config."""
+
+    def __init__(self, data=None, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle("Edit Folder" if data else "Add Folder")
+        self.setMinimumWidth(380)
+        form = QFormLayout()
+
+        self._name = QLineEdit(data.get("_folder_name", "") if data else "")
+        self._name.setPlaceholderText("Subfolder name, e.g.  cam1  or  IV3")
+        self._enabled = QCheckBox()
+        self._enabled.setChecked(data.get("enabled", True) if data else True)
+
+        self._target = QSpinBox(); self._target.setRange(1, 1_000_000)
+        self._upper  = QSpinBox(); self._upper.setRange(1, 1_000_000)
+        self._lower  = QSpinBox(); self._lower.setRange(1, 1_000_000)
+        self._target.setValue(data.get("target", 500) if data else 500)
+        self._upper.setValue(data.get("upper",  550) if data else 550)
+        self._lower.setValue(data.get("lower",  450) if data else 450)
+
+        self._max_age = QDoubleSpinBox()
+        self._max_age.setRange(0.0, 8760.0)
+        self._max_age.setDecimals(1)
+        self._max_age.setSuffix(" h")
+        self._max_age.setSpecialValueText("Disabled")
+        self._max_age.setValue(data.get("max_age_hours", 24.0) if data else 24.0)
+
+        self._max_del = QSpinBox(); self._max_del.setRange(1, 100_000)
+        self._max_del.setValue(data.get("max_delete_per_cycle", 200) if data else 200)
+
+        form.addRow("Folder Name *",        self._name)
+        form.addRow("Enabled",              self._enabled)
+        form.addRow("Target Count",         self._target)
+        form.addRow("Upper Limit (trigger)", self._upper)
+        form.addRow("Lower Limit (delete to)", self._lower)
+        form.addRow("Max Age",              self._max_age)
+        form.addRow("Max Delete / Cycle",   self._max_del)
+
+        note = QLabel("Folder name is relative to the photo watch directory.")
+        note.setWordWrap(True)
+
+        btns = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
+        btns.accepted.connect(self._accept)
+        btns.rejected.connect(self.reject)
+
+        lay = QVBoxLayout(self)
+        lay.addLayout(form)
+        lay.addWidget(note)
+        lay.addWidget(btns)
+
+    def _accept(self):
+        if not self._name.text().strip():
+            QMessageBox.warning(self, "Required", "Folder name cannot be empty.")
+            return
+        self.accept()
+
+    def result_data(self):
+        return {
+            "_folder_name":       self._name.text().strip(),
+            "enabled":            self._enabled.isChecked(),
+            "target":             self._target.value(),
+            "upper":              self._upper.value(),
+            "lower":              self._lower.value(),
+            "max_age_hours":      self._max_age.value(),
+            "max_delete_per_cycle": self._max_del.value(),
+        }
+
+
 # ---------------------------------------------------------------------------
 # Main dialog class
 # ---------------------------------------------------------------------------
@@ -197,24 +387,27 @@ class ConfigEditorDialog(QDialog):
         super().__init__(parent)
         self._config_path = os.path.abspath(config_path)
         self.setWindowTitle("HMI Settings")
-        self.setMinimumSize(700, 620)
+        self.setMinimumSize(760, 660)
         self._dirty = False
         self._config = {}
 
         self._bits: list = []
         self._dints: list = []
         self._strings: list = []
+        self._batch_rows: list = []
+        self._cleanup_folders: list = []
 
-        central = QWidget()
         root = QVBoxLayout(self)
         root.setContentsMargins(8, 8, 8, 4)
 
         self._tabs = QTabWidget()
         root.addWidget(self._tabs)
 
-        self._tabs.addTab(self._build_plc_tab(), "PLC")
-        self._tabs.addTab(self._build_hmi_tab(), "HMI Display")
-        self._tabs.addTab(self._build_photos_tab(), "Photos")
+        self._tabs.addTab(self._build_plc_tab(),     "PLC")
+        self._tabs.addTab(self._build_hmi_tab(),     "HMI Display")
+        self._tabs.addTab(self._build_photos_tab(),  "Photos")
+        self._tabs.addTab(self._build_camera_tab(),  "Camera & Batch")
+        self._tabs.addTab(self._build_cleanup_tab(), "Cleanup")
 
         # Bottom bar
         bottom = QHBoxLayout()
@@ -285,8 +478,8 @@ class ConfigEditorDialog(QDialog):
         return w
 
     def _build_hmi_tab(self):
-        w = QWidget()
-        vbox = QVBoxLayout(w)
+        inner = QWidget()
+        vbox = QVBoxLayout(inner)
 
         disp_group = QGroupBox("Display")
         form = QFormLayout(disp_group)
@@ -295,12 +488,9 @@ class ConfigEditorDialog(QDialog):
         self._hmi_poll = QSpinBox()
         self._hmi_poll.setRange(50, 60000)
         self._hmi_poll.setSuffix(" ms")
-        self._camera_trigger_tag = QLineEdit()
-        self._camera_trigger_tag.setPlaceholderText("e.g. Program.UpdateCameraStrip")
         form.addRow("Window Title", self._hmi_title)
         form.addRow("Fullscreen", self._hmi_fullscreen)
         form.addRow("Display Poll Interval", self._hmi_poll)
-        form.addRow("Camera Strip Trigger Tag", self._camera_trigger_tag)
         vbox.addWidget(disp_group)
 
         theme_group = QGroupBox("Theme Colors")
@@ -311,19 +501,60 @@ class ConfigEditorDialog(QDialog):
         self._theme_off    = ColorButton()
         self._theme_text   = ColorButton()
         self._theme_panel  = ColorButton()
-        theme_form.addRow("Background",    self._theme_bg)
-        theme_form.addRow("Accent",        self._theme_accent)
-        theme_form.addRow("ON Color",      self._theme_on)
-        theme_form.addRow("OFF Color",     self._theme_off)
-        theme_form.addRow("Text",          self._theme_text)
+        theme_form.addRow("Background",       self._theme_bg)
+        theme_form.addRow("Accent",           self._theme_accent)
+        theme_form.addRow("ON Color",         self._theme_on)
+        theme_form.addRow("OFF Color",        self._theme_off)
+        theme_form.addRow("Text",             self._theme_text)
         theme_form.addRow("Panel Background", self._theme_panel)
         for btn in (self._theme_bg, self._theme_accent, self._theme_on,
                     self._theme_off, self._theme_text, self._theme_panel):
             btn.clicked.connect(self._mark_dirty)
         vbox.addWidget(theme_group)
 
+        sys_group = QGroupBox("System Tags")
+        sys_form = QFormLayout(sys_group)
+        self._bypass_write_tag = QLineEdit()
+        self._bypass_write_tag.setPlaceholderText("e.g. Program:MainProgram.BypassWrite")
+        self._bypass_state_tag = QLineEdit()
+        self._bypass_state_tag.setPlaceholderText("e.g. Program:MainProgram.BypassState")
+        self._admin_pin_tag = QLineEdit()
+        self._admin_pin_tag.setPlaceholderText("e.g. Program:MainProgram.AdminPIN  (or leave blank)")
+        sys_form.addRow("Bypass Write Tag", self._bypass_write_tag)
+        sys_form.addRow("Bypass State Tag", self._bypass_state_tag)
+        sys_form.addRow("Admin PIN Tag",    self._admin_pin_tag)
+        vbox.addWidget(sys_group)
+
+        alarms_group = QGroupBox("Alarms")
+        alarms_form = QFormLayout(alarms_group)
+        self._alarms_enabled  = QCheckBox()
+        self._alarms_bit_tag  = QLineEdit()
+        self._alarms_bit_tag.setPlaceholderText("e.g. Program:MainProgram.Alarm")
+        self._alarms_desc_tag = QLineEdit()
+        self._alarms_desc_tag.setPlaceholderText("e.g. Program:MainProgram.AlarmDescription")
+        self._alarms_count    = QSpinBox(); self._alarms_count.setRange(1, 500)
+        alarms_form.addRow("Enabled",          self._alarms_enabled)
+        alarms_form.addRow("Alarm Bit Tag",    self._alarms_bit_tag)
+        alarms_form.addRow("Description Tag",  self._alarms_desc_tag)
+        alarms_form.addRow("Alarm Count",      self._alarms_count)
+        vbox.addWidget(alarms_group)
+
+        rec_group = QGroupBox("Recipes")
+        rec_form = QFormLayout(rec_group)
+        self._recipes_enabled    = QCheckBox()
+        self._recipes_base_tag   = QLineEdit()
+        self._recipes_base_tag.setPlaceholderText("e.g. Program:MainProgram.Recipes")
+        self._recipes_loaded_tag = QLineEdit()
+        self._recipes_loaded_tag.setPlaceholderText("e.g. Program:MainProgram.LoadedRecipe")
+        self._recipes_count      = QSpinBox(); self._recipes_count.setRange(1, 500)
+        rec_form.addRow("Enabled",       self._recipes_enabled)
+        rec_form.addRow("Base Tag",      self._recipes_base_tag)
+        rec_form.addRow("Loaded Tag",    self._recipes_loaded_tag)
+        rec_form.addRow("Recipe Count",  self._recipes_count)
+        vbox.addWidget(rec_group)
+
         vbox.addStretch()
-        return w
+        return _scrolled(inner)
 
     def _build_photos_tab(self):
         w = QWidget()
@@ -347,6 +578,151 @@ class ConfigEditorDialog(QDialog):
         vbox.addWidget(group)
         vbox.addStretch()
         return w
+
+    def _build_camera_tab(self):
+        inner = QWidget()
+        vbox = QVBoxLayout(inner)
+
+        cam_group = QGroupBox("Camera Strip")
+        cam_form = QFormLayout(cam_group)
+        self._camera_trigger_tag = QLineEdit()
+        self._camera_trigger_tag.setPlaceholderText("e.g. Program:MainProgram.UpdateCameraStrip")
+        self._camera_iv3_tag = QLineEdit()
+        self._camera_iv3_tag.setPlaceholderText("e.g. Program:MainProgram.IV3_status_tag")
+        self._camera_vs1_tag = QLineEdit()
+        self._camera_vs1_tag.setPlaceholderText("e.g. Program:MainProgram.VS1_status_tag")
+        self._camera_vs2_tag = QLineEdit()
+        self._camera_vs2_tag.setPlaceholderText("e.g. Program:MainProgram.VS2_status_tag")
+        cam_form.addRow("Strip Trigger Tag", self._camera_trigger_tag)
+        cam_form.addRow("IV3 Status Tag",    self._camera_iv3_tag)
+        cam_form.addRow("VS1 Status Tag",    self._camera_vs1_tag)
+        cam_form.addRow("VS2 Status Tag",    self._camera_vs2_tag)
+        vbox.addWidget(cam_group)
+
+        batch_group = QGroupBox("Batch Report")
+        batch_vbox = QVBoxLayout(batch_group)
+        batch_form = QFormLayout()
+        batch_dir_row, self._batch_output_dir = _path_row(inner, "Select output folder", is_dir=True)
+        self._batch_trigger_tag = QLineEdit()
+        self._batch_trigger_tag.setPlaceholderText("e.g. Program:MainProgram.batch_report_trigger")
+        batch_form.addRow("Output Directory", batch_dir_row)
+        batch_form.addRow("Trigger Tag",      self._batch_trigger_tag)
+        batch_vbox.addLayout(batch_form)
+        rows_box, self._batch_rows_list, br_add, br_edit, br_rm, self._batch_rows_refresh = \
+            _list_section("Report Rows", self._fmt_batch_row)
+        br_add.clicked.connect(self._batch_row_add)
+        br_edit.clicked.connect(self._batch_row_edit)
+        br_rm.clicked.connect(self._batch_row_remove)
+        self._batch_rows_list.doubleClicked.connect(self._batch_row_edit)
+        batch_vbox.addWidget(rows_box)
+        vbox.addWidget(batch_group)
+
+        vbox.addStretch()
+        return _scrolled(inner)
+
+    def _build_cleanup_tab(self):
+        inner = QWidget()
+        vbox = QVBoxLayout(inner)
+
+        cfg_group = QGroupBox("Photo Cleanup")
+        cfg_form = QFormLayout(cfg_group)
+        self._cleanup_enabled  = QCheckBox()
+        self._cleanup_interval = QSpinBox(); self._cleanup_interval.setRange(5, 3600); self._cleanup_interval.setSuffix(" s")
+        self._cleanup_min_age  = QDoubleSpinBox(); self._cleanup_min_age.setRange(1.0, 60.0); self._cleanup_min_age.setDecimals(1); self._cleanup_min_age.setSuffix(" s")
+        cfg_form.addRow("Enabled",                self._cleanup_enabled)
+        cfg_form.addRow("Cleanup Interval",        self._cleanup_interval)
+        cfg_form.addRow("Min File Age (FTP safe)", self._cleanup_min_age)
+        vbox.addWidget(cfg_group)
+
+        folders_box, self._cleanup_list, cf_add, cf_edit, cf_rm, self._cleanup_refresh = \
+            _list_section("Camera Folders", self._fmt_cleanup_folder)
+        cf_add.clicked.connect(self._cleanup_folder_add)
+        cf_edit.clicked.connect(self._cleanup_folder_edit)
+        cf_rm.clicked.connect(self._cleanup_folder_remove)
+        self._cleanup_list.doubleClicked.connect(self._cleanup_folder_edit)
+        vbox.addWidget(folders_box)
+
+        vbox.addStretch()
+        return _scrolled(inner)
+
+    # ------------------------------------------------------------------
+    # Batch row actions
+    # ------------------------------------------------------------------
+
+    @staticmethod
+    def _fmt_batch_row(d):
+        label = d.get("label", "")
+        if "formula" in d:
+            return f"{label}  [formula]"
+        if "static" in d:
+            return f"{label}  [static]"
+        return f"{label}  ({d.get('tag', '')})"
+
+    def _batch_row_add(self):
+        dlg = BatchRowDialog(parent=self)
+        if dlg.exec_() == QDialog.Accepted:
+            self._batch_rows.append(dlg.result_data())
+            self._batch_rows_refresh(self._batch_rows)
+            self._mark_dirty()
+
+    def _batch_row_edit(self):
+        row = self._batch_rows_list.currentRow()
+        if row < 0:
+            return
+        dlg = BatchRowDialog(data=self._batch_rows[row], parent=self)
+        if dlg.exec_() == QDialog.Accepted:
+            self._batch_rows[row] = dlg.result_data()
+            self._batch_rows_refresh(self._batch_rows)
+            self._mark_dirty()
+
+    def _batch_row_remove(self):
+        row = self._batch_rows_list.currentRow()
+        if row < 0:
+            return
+        if QMessageBox.question(self, "Remove", "Remove this report row?") == QMessageBox.Yes:
+            self._batch_rows.pop(row)
+            self._batch_rows_refresh(self._batch_rows)
+            self._mark_dirty()
+
+    # ------------------------------------------------------------------
+    # Cleanup folder actions
+    # ------------------------------------------------------------------
+
+    @staticmethod
+    def _fmt_cleanup_folder(d):
+        name = d.get("_folder_name", "?")
+        upper = d.get("upper", "?")
+        lower = d.get("lower", "?")
+        age = d.get("max_age_hours", 0)
+        age_str = f"{age}h" if age else "no age limit"
+        suffix = "" if d.get("enabled", True) else "  [disabled]"
+        return f"{name}  — trigger>{upper}, delete to {lower}, {age_str}{suffix}"
+
+    def _cleanup_folder_add(self):
+        dlg = FolderCleanupDialog(parent=self)
+        if dlg.exec_() == QDialog.Accepted:
+            self._cleanup_folders.append(dlg.result_data())
+            self._cleanup_refresh(self._cleanup_folders)
+            self._mark_dirty()
+
+    def _cleanup_folder_edit(self):
+        row = self._cleanup_list.currentRow()
+        if row < 0:
+            return
+        dlg = FolderCleanupDialog(data=self._cleanup_folders[row], parent=self)
+        if dlg.exec_() == QDialog.Accepted:
+            self._cleanup_folders[row] = dlg.result_data()
+            self._cleanup_refresh(self._cleanup_folders)
+            self._mark_dirty()
+
+    def _cleanup_folder_remove(self):
+        row = self._cleanup_list.currentRow()
+        if row < 0:
+            return
+        if QMessageBox.question(self, "Remove", "Remove this folder config?") == QMessageBox.Yes:
+            self._cleanup_folders.pop(row)
+            self._cleanup_refresh(self._cleanup_folders)
+            self._mark_dirty()
 
     # ------------------------------------------------------------------
     # Tag list actions
@@ -419,7 +795,22 @@ class ConfigEditorDialog(QDialog):
         self._hmi_title.setText(hmi.get("title", ""))
         self._hmi_fullscreen.setChecked(hmi.get("fullscreen", True))
         self._hmi_poll.setValue(hmi.get("poll_display_interval_ms", 500))
-        self._camera_trigger_tag.setText(hmi.get("camera_strip_trigger_tag", ""))
+        self._bypass_write_tag.setText(hmi.get("bypass_write_tag", ""))
+        self._bypass_state_tag.setText(hmi.get("bypass_state_tag", ""))
+        self._admin_pin_tag.setText(hmi.get("admin_pin_tag", ""))
+
+        alarms = hmi.get("alarms", {})
+        self._alarms_enabled.setChecked(alarms.get("enabled", True))
+        self._alarms_bit_tag.setText(alarms.get("bit_tag", ""))
+        self._alarms_desc_tag.setText(alarms.get("description_tag", ""))
+        self._alarms_count.setValue(int(alarms.get("count", 50)))
+
+        recipes = hmi.get("recipes", {})
+        self._recipes_enabled.setChecked(recipes.get("enabled", True))
+        self._recipes_base_tag.setText(recipes.get("base_tag", ""))
+        self._recipes_loaded_tag.setText(recipes.get("loaded_tag", ""))
+        self._recipes_count.setValue(int(recipes.get("count", 50)))
+
         theme = hmi.get("theme", {})
         self._theme_bg.set_color(theme.get("background", "#1a1a2e"))
         self._theme_accent.set_color(theme.get("accent", "#00bcd4"))
@@ -428,34 +819,75 @@ class ConfigEditorDialog(QDialog):
         self._theme_text.set_color(theme.get("text", "#e0e0e0"))
         self._theme_panel.set_color(theme.get("panel_bg", "#0d0d1a"))
 
+        self._camera_trigger_tag.setText(hmi.get("camera_strip_trigger_tag", ""))
+        cam_status = hmi.get("camera_status_tags", {})
+        self._camera_iv3_tag.setText(cam_status.get("IV3", ""))
+        self._camera_vs1_tag.setText(cam_status.get("VS1", ""))
+        self._camera_vs2_tag.setText(cam_status.get("VS2", ""))
+
+        batch = hmi.get("batch_report", {})
+        self._batch_output_dir.setText(batch.get("output_directory", "C:\\MachineReports"))
+        self._batch_trigger_tag.setText(batch.get("trigger_tag", ""))
+        self._batch_rows = list(batch.get("rows", []))
+        self._batch_rows_refresh(self._batch_rows)
+
         photos = self._config.get("photos", {})
         self._photos_watch.setText(photos.get("watch_directory", ""))
         self._photos_max.setValue(photos.get("max_photos_displayed", 200))
         self._photos_export_limit.setValue(photos.get("photo_export_limit", 1000))
         self._photos_pattern.setText(photos.get("filename_pattern", ""))
 
+        cleanup = self._config.get("photo_cleanup", {})
+        self._cleanup_enabled.setChecked(cleanup.get("enabled", False))
+        self._cleanup_interval.setValue(int(cleanup.get("interval_seconds", 15)))
+        self._cleanup_min_age.setValue(float(cleanup.get("min_age_seconds", 4.0)))
+        self._cleanup_folders = [
+            {"_folder_name": name, **cfg}
+            for name, cfg in cleanup.get("folders", {}).items()
+        ]
+        self._cleanup_refresh(self._cleanup_folders)
+
         self._dirty = False
         self._status_label.setText("")
         self._connect_change_signals()
 
     def _connect_change_signals(self):
-        for w in (self._plc_ip, self._hmi_title,
-                  self._camera_trigger_tag,
-                  self._photos_pattern):
+        text_edits = (
+            self._plc_ip, self._hmi_title, self._photos_pattern,
+            self._bypass_write_tag, self._bypass_state_tag, self._admin_pin_tag,
+            self._alarms_bit_tag, self._alarms_desc_tag,
+            self._recipes_base_tag, self._recipes_loaded_tag,
+            self._camera_trigger_tag,
+            self._camera_iv3_tag, self._camera_vs1_tag, self._camera_vs2_tag,
+            self._batch_output_dir, self._batch_trigger_tag,
+            self._photos_watch,
+        )
+        for w in text_edits:
             try:
                 w.textChanged.connect(self._mark_dirty)
             except RuntimeError:
                 pass
-        for w in (self._plc_slot, self._plc_poll, self._hmi_poll,
-                  self._photos_max, self._photos_export_limit):
+        spin_boxes = (
+            self._plc_slot, self._plc_poll, self._hmi_poll,
+            self._photos_max, self._photos_export_limit,
+            self._alarms_count, self._recipes_count,
+            self._cleanup_interval,
+        )
+        for w in spin_boxes:
             try:
                 w.valueChanged.connect(self._mark_dirty)
             except RuntimeError:
                 pass
         try:
-            self._hmi_fullscreen.stateChanged.connect(self._mark_dirty)
+            self._cleanup_min_age.valueChanged.connect(self._mark_dirty)
         except RuntimeError:
             pass
+        for w in (self._hmi_fullscreen, self._alarms_enabled,
+                  self._recipes_enabled, self._cleanup_enabled):
+            try:
+                w.stateChanged.connect(self._mark_dirty)
+            except RuntimeError:
+                pass
 
     def collect_config(self):
         """Return a copy of the full config with edited fields applied.
@@ -476,12 +908,20 @@ class ConfigEditorDialog(QDialog):
         cfg["plc"]["tags"]["dints"]   = list(self._dints)
         cfg["plc"]["tags"]["strings"] = list(self._strings)
 
-        # HMI — update only what we expose; all other keys are preserved
+        # HMI
         cfg.setdefault("hmi", {})
-        cfg["hmi"]["title"]                   = self._hmi_title.text().strip()
-        cfg["hmi"]["fullscreen"]              = self._hmi_fullscreen.isChecked()
+        cfg["hmi"]["title"]                    = self._hmi_title.text().strip()
+        cfg["hmi"]["fullscreen"]               = self._hmi_fullscreen.isChecked()
         cfg["hmi"]["poll_display_interval_ms"] = self._hmi_poll.value()
+        cfg["hmi"]["bypass_write_tag"]         = self._bypass_write_tag.text().strip()
+        cfg["hmi"]["bypass_state_tag"]         = self._bypass_state_tag.text().strip()
+        cfg["hmi"]["admin_pin_tag"]            = self._admin_pin_tag.text().strip()
         cfg["hmi"]["camera_strip_trigger_tag"] = self._camera_trigger_tag.text().strip()
+        cfg["hmi"]["camera_status_tags"] = {
+            "IV3": self._camera_iv3_tag.text().strip(),
+            "VS1": self._camera_vs1_tag.text().strip(),
+            "VS2": self._camera_vs2_tag.text().strip(),
+        }
         cfg["hmi"]["theme"] = {
             "background": self._theme_bg.color(),
             "accent":     self._theme_accent.color(),
@@ -490,13 +930,38 @@ class ConfigEditorDialog(QDialog):
             "text":       self._theme_text.color(),
             "panel_bg":   self._theme_panel.color(),
         }
+        cfg["hmi"].setdefault("alarms", {})
+        cfg["hmi"]["alarms"]["enabled"]         = self._alarms_enabled.isChecked()
+        cfg["hmi"]["alarms"]["bit_tag"]         = self._alarms_bit_tag.text().strip()
+        cfg["hmi"]["alarms"]["description_tag"] = self._alarms_desc_tag.text().strip()
+        cfg["hmi"]["alarms"]["count"]           = self._alarms_count.value()
+        cfg["hmi"].setdefault("recipes", {})
+        cfg["hmi"]["recipes"]["enabled"]     = self._recipes_enabled.isChecked()
+        cfg["hmi"]["recipes"]["base_tag"]    = self._recipes_base_tag.text().strip()
+        cfg["hmi"]["recipes"]["loaded_tag"]  = self._recipes_loaded_tag.text().strip()
+        cfg["hmi"]["recipes"]["count"]       = self._recipes_count.value()
+        cfg["hmi"].setdefault("batch_report", {})
+        cfg["hmi"]["batch_report"]["output_directory"] = self._batch_output_dir.text().strip()
+        cfg["hmi"]["batch_report"]["trigger_tag"]      = self._batch_trigger_tag.text().strip()
+        cfg["hmi"]["batch_report"]["rows"]             = list(self._batch_rows)
 
-        # Photos — update what we expose, keep photo_export_limit and other keys
+        # Photos
         cfg.setdefault("photos", {})
-        cfg["photos"]["watch_directory"]    = self._photos_watch.text().strip()
+        cfg["photos"]["watch_directory"]      = self._photos_watch.text().strip()
         cfg["photos"]["max_photos_displayed"] = self._photos_max.value()
         cfg["photos"]["photo_export_limit"]   = self._photos_export_limit.value()
         cfg["photos"]["filename_pattern"]     = self._photos_pattern.text()
+
+        # Cleanup
+        cfg["photo_cleanup"] = {
+            "enabled":          self._cleanup_enabled.isChecked(),
+            "interval_seconds": self._cleanup_interval.value(),
+            "min_age_seconds":  self._cleanup_min_age.value(),
+            "folders": {
+                d["_folder_name"]: {k: v for k, v in d.items() if k != "_folder_name"}
+                for d in self._cleanup_folders
+            },
+        }
 
         return cfg
 

@@ -356,6 +356,35 @@ QSplitter::handle {
     background-color: #333355;
 }
 
+/* ---- Tab widget ---- */
+QTabWidget::pane {
+    border: 1px solid #333355;
+    background-color: {background};
+}
+
+QTabBar::tab {
+    background-color: {panel_bg};
+    color: {text};
+    border: 1px solid #333355;
+    border-bottom: none;
+    padding: 6px 14px;
+    min-width: 80px;
+    font-size: 11px;
+}
+
+QTabBar::tab:selected {
+    background-color: #16213e;
+    color: {accent};
+    border-color: #333355;
+    border-bottom-color: #16213e;
+    font-weight: bold;
+}
+
+QTabBar::tab:!selected:hover {
+    background-color: #16213e;
+    color: #ffffff;
+}
+
 /* ---- Metadata table in photo popup ---- */
 QTableWidget {
     background-color: {panel_bg};
